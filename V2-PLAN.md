@@ -1,0 +1,12 @@
+# KITE RAIL v2 implementation plan
+
+**Goal** Keep the existing Three.js launch and controls. Make long races worth surviving with independent routes, collectable currency, visible style and instant spectator handoffs.
+
+- [x] Verify current test assumptions. Write failing rule, room and reward tests before implementing the changes below.
+- [x] Implement authoritative room capacity and AI fill in server/server.ts and client/net.js. Room packets include capacity, fillBots and compact seats. Players and seats carry name and gear. Ready starts when the selected human seats are ready, or the remaining seats can be filled by bots. Preserve host handoff, private player tokens, reconnect and same-origin Socket.IO or explicit WS.
+- [x] Change client/course.js, rules.js and ai.js together. Keep the shared tick, but use per-player route progress, per-player absolute row indices and a bounded deterministic travel window, including a reconnect mechanism. After the vote and sudden death the referee continues until eliminations decide placement. New rows carry pickup lanes and timing, rooftop elevation and jump/slide requirements. Validate joins and pickups at high speed. Apply shield, surge, spring and magnet on the referee.
+- [x] Use distance-driven gait and shared pose math for hero and ghosts. Apply gear in runner.js and rivals.js. Play a local 200 ms stop followed by two seconds of fall, patrol skid, reach, light and camera before spectating. Keep global time live. Generate hazard geometry once and instance repeated parts and pickups. Reuse particle and glow buffers.
+- [x] Add client/profile.js for a sanitized display name, gear identifiers, local balance, owned items, day streak and round receipts. Wire main.js, interface.js, index.html and style.css. Retain the safe-area aware open stage. Preview outfits on the rotating runner, attach room controls and show active effects, switchable spectators and itemized rewards. Test input, persistence, dates and idempotency.
+- [x] Build via server/npm run build. Verify TypeScript, deterministic suites and real room traffic, then hosted and offline Playwright screenshots and console checks. Inspect draw calls with shadows and post passes included, profile separately, review the integrated diff and record measured limitations.
+
+See [the verification report](V2-QA.md) for scope, browser screenshots, measured performance and hardware limitations.

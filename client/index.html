@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#0a0d21" />
+    <link rel="icon" href="logo.svg" />
+    <title>KITE RAIL — Four routes. One runner left.</title>
+    <link rel="preload" href="sunset.png" as="image" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <svg class="defs" xmlns="http://www.w3.org/2000/svg">
+      <symbol id="sound" viewBox="0 0 24 24">
+        <path d="M3 9H7L12 5V19L7 15H3Z M16 8Q20 12 16 16 M19 5Q26 12 19 19" />
+      </symbol>
+      <symbol id="silent" viewBox="0 0 24 24">
+        <path d="M3 9H7L12 5V19L7 15H3Z M16 9L22 15 M22 9L16 15" />
+      </symbol>
+      <symbol id="question" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M9 9a3 3 0 1 1 4 3q-1 .5-1 2M12 17h.01" />
+      </symbol>
+      <symbol id="pin" viewBox="0 0 24 24">
+        <circle cx="12" cy="10" r="2.5" />
+        <path d="M12 22S4 15 4 10a8 8 0 1 1 16 0q0 5-8 12Z" />
+      </symbol>
+      <symbol id="play" viewBox="0 0 24 24"><path d="M5 3L21 12L5 21Z" fill="currentColor" /></symbol>
+      <symbol id="people" viewBox="0 0 24 24">
+        <circle cx="9" cy="8" r="3.6" />
+        <path d="M2 20v-1q0-5 7-5t7 5v1 M16 5a3.6 3.6 0 0 1 0 7 M18 14q4 1 4 6" />
+      </symbol>
+      <symbol id="run" viewBox="0 0 24 24">
+        <circle cx="16" cy="4" r="1.6" fill="currentColor" />
+        <path d="M5 11l3-4 6 1 3 4h4 M13 8l-3 6 5 2-1 6 M10 14l-3 5H2" stroke-width="2.5" />
+      </symbol>
+      <symbol id="pause" viewBox="0 0 24 24"><path d="M8 5V19M16 5V19" stroke-width="4" /></symbol>
+      <symbol id="next" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" /></symbol>
+      <symbol id="flag" viewBox="0 0 24 24">
+        <path d="M5 22V4Q9 1 13 4T21 4V14Q17 17 13 14T5 14" />
+      </symbol>
+
+      <symbol id="copy" viewBox="0 0 24 24">
+        <rect x="8" y="8" width="13" height="13" rx="3" />
+        <path d="M15 5q0-2-2-2H5q-2 0-2 2v9q0 2 2 2" />
+      </symbol>
+      <symbol id="tune" viewBox="0 0 24 24">
+        <path d="M3 7h3m4 0h11M3 17h11m4 0h3" />
+        <circle cx="8" cy="7" r="2.5" />
+        <circle cx="16" cy="17" r="2.5" />
+      </symbol>
+      <symbol id="settings" viewBox="0 0 24 24">
+        <path
+          d="M10 2h4l.8 2.6 1.95.9 2.45-1 2.2 3.7-2 2.1v3.4l2 2.1-2.2 3.7-2.45-1-1.95.9L14 22h-4l-.8-2.6-1.95-.9-2.45 1-2.2-3.7 2-2.1v-3.4l-2-2.1 2.2-3.7 2.45 1 1.95-.9z"
+        />
+        <circle cx="12" cy="12" r="3.2" />
+      </symbol>
+      <symbol id="lock" viewBox="0 0 24 24">
+        <rect x="4" y="10" width="16" height="12" rx="3" />
+        <path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v2" />
+      </symbol>
+    </svg>
+    <canvas
+      id="world"
+      aria-label="Railway course. Swipe sideways to dodge, up to jump or down to slide."
+    ></canvas>
+    <div id="cover"><img src="logo.svg" alt="Kite Rail" /><span>Preparing the bridge…</span></div>
+    <div id="speedLines"></div>
+    <div id="impact"></div>
+    <div id="ripple"></div>
+    <main id="home">
+      <header id="head">
+        <div class="brand">
+          <img src="logo.svg" alt="KITE RAIL" /><span id="connection" class="glass"></span>
+        </div>
+        <div class="tools">
+          <button class="glass" id="graphics" aria-label="Graphics settings">
+            <svg><use href="#tune" /></svg><b id="qualityLabel"></b>
+          </button>
+          <button class="glass" id="mute" aria-label="Mute audio">
+            <svg><use href="#sound" /></svg>
+          </button>
+          <button class="glass" id="settingsBtn" aria-label="Settings">
+            <svg><use href="#settings" /></svg>
+          </button>
+        </div>
+      </header>
+      <section id="showcase" aria-label="Choose your runner">
+        <div id="modelArea">
+          <button class="glass kit" id="store" aria-label="Store">
+            <svg viewBox="0 0 24 24">
+              <path d="m8 3-6 3 2 6 3-1v10h10V11l3 1 2-6-6-3a4 4 0 0 1-8 0Z" />
+            </svg>
+            Store
+          </button>
+          <button class="glass kit" id="daily" aria-label="Daily rewards">
+            <svg viewBox="0 0 24 24">
+              <path d="M3 8h18v4H3zM5 12v9h14v-9M12 21V8c-11 0-7-10-2-4l2 4 2-4c5-6 9 4-2 4" />
+            </svg>
+            Daily
+          </button>
+          <button class="glass kit" id="editName" aria-label="Edit player name">
+            <svg viewBox="0 0 24 24"><path d="m4 15 12-12 5 5L9 20l-6 1zM13 6l5 5" /></svg>
+            Name
+          </button>
+          <span id="wallet" class="glass"></span>
+          <button class="glass arrow" id="prev" aria-label="Previous runner">
+            <svg><use href="#next" /></svg>
+          </button>
+          <button class="glass arrow" id="nextRunner" aria-label="Next runner">
+            <svg><use href="#next" /></svg>
+          </button>
+        </div>
+        <div id="identity" aria-live="polite">
+          <h1 id="runnerName"></h1>
+          <div id="detail"></div>
+          <div id="dots"></div>
+        </div>
+      </section>
+      <section class="glass" id="dock">
+        <nav>
+          <button id="modePicker" aria-label="Choose game mode">
+            <svg><use href="#flag" /></svg><b id="modeName"></b
+            ><svg class="down"><use href="#next" /></svg>
+          </button>
+          <button id="difficulty" aria-label="Choose difficulty">
+            <i class="bars"></i><b id="tier"></b><svg class="down"><use href="#next" /></svg>
+          </button>
+        </nav>
+        <div id="brief" hidden><b id="personal"></b><span id="tip"></span></div>
+        <div id="roomLine">
+          <button id="share" aria-label="Copy or share room code">
+            <span><small id="codeLabel">Room code</small><b id="code"></b></span
+            ><svg><use href="#copy" /></svg>
+          </button>
+          <button id="private" aria-label="Private room">
+            <svg><use href="#people" /></svg><span id="capacityLabel">4P room</span>
+          </button>
+          <button id="joinBtn">
+            Join code <svg><use href="#next" /></svg>
+          </button>
+        </div>
+        <div id="seats"></div>
+        <div id="options">
+          <button id="vote" role="switch" aria-checked="false">
+            <svg><use href="#flag" /></svg>Signal vote <small>35s</small><b></b>
+          </button>
+          <button id="solo">
+            <svg><use href="#run" /></svg>Practice
+          </button>
+          <button id="help" aria-label="How to play">
+            <svg><use href="#question" /></svg>
+          </button>
+          <button id="leave" hidden>Leave room</button>
+        </div>
+        <button id="bot" class="primary">
+          <svg><use href="#play" /></svg><span id="cta"></span><i></i>
+        </button>
+      </section>
+    </main>
+    <div id="hud" hidden>
+      <div id="stats">
+        <strong id="free" class="glass"></strong><time class="glass"></time>
+        <div class="statRight">
+          <span class="glass"
+            ><i class="coinIcon"></i><b id="coinCount">0</b><i class="kiteStat">◆</i
+            ><b id="tokens"></b></span
+          ><button class="glass" id="pauseBtn" aria-label="Pause">
+            <svg><use href="#pause" /></svg>
+          </button>
+        </div>
+      </div>
+      <div id="badges"></div>
+      <div id="powerHud" hidden><i></i><span></span></div>
+      <div id="captureTitle" hidden>Caught!</div>
+      <div id="telemetry" hidden><b id="metric"></b><span id="split"></span></div>
+      <output id="fps" class="glass" hidden></output>
+      <div id="broadcast">
+        <div id="watch" class="glass" hidden>
+          <div id="caught"></div>
+          <strong id="watching"></strong>
+          <div class="watchTools">
+            <button id="prevWatch">‹ Prev</button><button id="switch">Next ›</button
+            ><button id="results">Results</button><button id="exitWatch">Leave to lobby</button>
+          </div>
+        </div>
+        <div id="count"></div>
+        <div id="event"></div>
+        <div id="toast" role="status"></div>
+      </div>
+      <div id="hints" class="glass" hidden>◀ ▶ Lane　 ▲ Jump　 ▼ Slide</div>
+      <div id="patrol" class="glass" hidden><span id="danger"></span><b id="seconds"></b><i></i></div>
+    </div>
+    <div id="lost" class="glass" hidden></div>
+    <div id="overlay" hidden>
+      <section
+        class="glass"
+        id="panel"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="title"
+      ></section>
+    </div>
+    <div id="notice" role="status"></div>
+    <script type="module" src="main.js"></script>
+  </body>
+</html>

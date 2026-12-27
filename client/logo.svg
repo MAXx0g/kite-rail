@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 608 176">
+<defs>
+<linearGradient id="p" x2="0" y2="1"><stop stop-color="#fff"/><stop offset=".65" stop-color="#fff9e9"/><stop offset="1" stop-color="#dacfd3"/></linearGradient>
+<linearGradient id="y" x2="0" y2="1"><stop stop-color="#ffdf53"/><stop offset=".52" stop-color="#ffbb14"/><stop offset="1" stop-color="#ff8311"/></linearGradient>
+</defs>
+<g transform="translate(38 36) skewX(-13)">
+<path fill="url(#p)" fill-rule="evenodd" d="M0 120V0H30V46L56 0H90L53 58L88 120H53L30 73V120Z M94 0H125V120H94Z M132 0H210V25H187V120H156V25H132Z M217 0H283V25H247V47H278V70H247V95H283V120H217Z"/>
+<path fill="url(#y)" fill-rule="evenodd" d="M306 120V0H369L383 14V61L368 74L387 120H354L339 77H336V120Z M336 24V53H351L354 50V27L351 24Z M389 120L409 0H457L474 120H443L441 98H422L419 120Z M425 76H439L433 22H431Z M480 0H511V120H480Z M520 0H551V94H589V120H520Z"/>
+<path fill="#191423" d="M-3 88L63 85L-2 92 M153 46L175 44L153 50 M332 102L382 97L384 99 M478 24L515 21L478 28"/>
+</g>
+<path fill="#ff5a25" d="M567 28L606 1L594 54L565 75Z"/><path fill="#ffb616" d="M567 28L606 1L582 39L565 75Z"/><path fill="#ff3525" d="M565 75L582 39L594 54Z"/><path fill="#ffe189" d="M566 28Q586 33 595 54Q585 38 566 28"/>
+<path fill="none" stroke="#ff7d19" stroke-width="3" d="M565 74Q557 93 577 94T603 85Q603 104 566 110"/>
+</svg>

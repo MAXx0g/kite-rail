@@ -1,0 +1,652 @@
+import * as T from './vendor/three.module.min.js'
+import { materials } from './textures.js'
+import { bridge } from './bridge.js'
+import { Motion, nearMiss } from './motion.js'
+import { sound } from './audio.js'
+import { runner, wardrobe } from './runner.js'
+import { rivals } from './rivals.js'
+import { distance } from './course.js'
+import { sudden } from './rules.js'
+import { replayTick } from './records.js'
+import { obstacles } from './obstacles.js'
+import { environment } from './atmosphere.js'
+import { effects } from './effects.js'
+import { presence, lantern } from './presence.js'
+
+import { intro, ease, stridePhase } from './intro.js'
+import { finish } from './finish.js'
+
+export const presets = ['60 FPS', 'Balanced', 'Ultra']
+export function createScene(canvas, initial = 1) {
+  const renderer = new T.WebGLRenderer({
+    canvas,
+    antialias: false,
+    powerPreference: 'high-performance',
+  })
+  renderer.outputColorSpace = T.SRGBColorSpace
+  renderer.toneMapping = T.ACESFilmicToneMapping
+  renderer.toneMappingExposure = 1.09
+  renderer.shadowMap.type = T.PCFSoftShadowMap
+  const scene = new T.Scene(),
+    camera = new T.PerspectiveCamera(62, 1, 0.1, 360)
+  scene.fog = new T.FogExp2(0xdf8371, 0.0132)
+  environment(renderer, scene)
+  const display = finish(renderer)
+  const sun = new T.DirectionalLight(0xffb361, 4.16)
+  sun.position.set(-6.8, 7.7, -25)
+  Object.assign(sun.shadow.camera, { left: -10, right: 10, top: 10, bottom: -10, near: 0.5, far: 56 })
+  sun.shadow.normalBias = 0.018
+  sun.shadow.bias = -0.00032
+  const siren = new T.PointLight(0xff0022, 0, 8, 2)
+  scene.add(siren, sun, new T.HemisphereLight(0xc8dbff, 0x967aab, 1.42))
+  const m = materials(),
+    world = bridge(scene, m),
+    hazards = obstacles(scene, m)
+  const hero = wardrobe(),
+    pack = rivals(scene, canvas),
+    cop = runner(true),
+    motion = new Motion()
+  hero.select()
+  scene.add(hero.root, cop.root)
+  const dusk = new T.Color(0xdf8371),
+    midnight = new T.Color(0x393357)
+  const warm = new T.Color(0xffb361),
+    cool = new T.Color(0x9995ff)
+  let lastNight = -1
+  function lighting(night) {
+    if (lastNight === night) return
+    lastNight = night
+    renderer.toneMappingExposure = 1.09 + 0.055 * night
+    scene.environmentIntensity = 1.02 - 0.32 * night
+    sun.intensity = 4.16 - 2.5 * night
+    sun.color.copy(warm).lerp(cool, night)
+    scene.fog.color.copy(dusk).lerp(midnight, night)
+  }
+  const ghosts = new Map(),
+    ghostMotion = new Motion(),
+    sample = { hits: 0, out: false, rank: 0 }
+  const aqua = new T.MeshBasicMaterial({
+    color: 0x74fff6,
+    transparent: true,
+    opacity: 0.26,
+    depthWrite: false,
+    toneMapped: false,
+  })
+  let ghost,
+    lastGhostTick = -1
+  function replay(game, t, d, reset) {
+    const pb = game.best,
+      frames = pb?.frames
+    if (ghost) ghost.root.visible = false
+    if (!frames || game.state.over) return
+    t = replayTick(frames, t * 50 + game.state.penalty)
+    if (t >= frames.length - 1) return
+    if (!ghosts.has(pb.runnerId)) {
+      const rig = runner(false, pb.runnerId, null, null, true)
+      for (const mesh of rig.root.children) {
+        mesh.material = aqua
+        mesh.instanceColor = null
+        mesh.castShadow = false
+      }
+      ghosts.set(pb.runnerId, rig)
+      scene.add(rig.root)
+    }
+    ghost = ghosts.get(pb.runnerId)
+    const n = Math.floor(t),
+      f = frames[n],
+      dist = f[0] + (frames[n + 1][0] - f[0]) * (t - n)
+    sample.lane = f[1]
+    sample.jump = f[2]
+    sample.roof = T.MathUtils.clamp(Number(pb.roofs?.[n]) || 0, 0, 2.4)
+    sample.jumpBase = T.MathUtils.clamp(Number(pb.roofs?.[f[2]]) || 0, 0, 2.4)
+    sample.slide = f[3]
+    const phase = stridePhase(t, dist)
+    const pose = ghostMotion.update(
+      sample,
+      t,
+      Math.min(0.08, Math.max(0, (t - lastGhostTick) / 20)),
+      phase,
+      reset || t - lastGhostTick > 3 || t < lastGhostTick,
+    )
+    lastGhostTick = t
+    const z = d - dist
+    ghost.root.visible = z < 3 && z > -66
+    if (ghost.root.visible) {
+      ghost.root.position.set(
+        pose.x + 0.31 * Math.max(0, 1 - Math.abs(z)),
+        0.08 + pose.roof + pose.height + pose.hop,
+        z,
+      )
+      ghost.pose(phase, pose.bank, pose.jump, pose.slide, pose, 0)
+    }
+  }
+  cop.root.visible = false
+  const animateEffects = effects(scene, hero, cop)
+  const glints = presence(scene),
+    beam = lantern(scene)
+  const collar = new T.Vector3(),
+    targetLight = new T.Vector3()
+  let captureAt = -1,
+    dustReleased = false,
+    captureOfficer = 0,
+    coins = 0,
+    pickup = -1,
+    smash = -1,
+    grazed = -2
+  const impact = document.getElementById('impact'),
+    speedLines = document.getElementById('speedLines')
+  let quality = -1,
+    last = 0,
+    x = 0,
+    officer = 6,
+    slide = 0,
+    height = 0,
+    camX = 0,
+    camLift = 0,
+    velocity = 0,
+    tilt = 0
+  let lastTrack,
+    lastId,
+    hits = 0,
+    tokens = 0,
+    freeze = 0,
+    impactAt = -1000
+  let ratio = 1,
+    budgetStart = 0,
+    samples = 0
+  function resize() {
+    camera.aspect = innerWidth / innerHeight
+    ratio = Math.min(devicePixelRatio, [1.1, 1.35, 2][quality])
+    renderer.setPixelRatio(ratio)
+    budgetStart = samples = 0
+    renderer.setSize(innerWidth, innerHeight, false)
+  }
+  function setQuality(level) {
+    if (level === quality) return
+    quality = level
+    if (sun.shadow.map) {
+      sun.shadow.map.dispose()
+      sun.shadow.map = null
+    }
+    renderer.shadowMap.enabled = sun.castShadow = level !== 0
+    const size = level === 2 ? 1024 : 512
+    sun.shadow.mapSize.set(size, size)
+    resize()
+    display.prepare(scene, camera)
+  }
+  setQuality(initial)
+  window.addEventListener('resize', resize)
+  let rowIndex = 0,
+    staging = false
+  const ring = new T.Mesh(
+    new T.RingGeometry(0.808, 0.832, 72),
+    new T.MeshBasicMaterial({ transparent: true, opacity: 0.88, toneMapped: false }),
+  )
+  ring.rotation.x = -Math.PI / 2
+  ring.position.y = 0.096
+  scene.add(ring)
+  const alertPos = new T.Vector3(),
+    fillPos = new T.Vector3(-1.35, 2.53, 2.14),
+    warmFill = new T.Color(0xffdfb5)
+  const shot = {},
+    chase = { reach: 0 },
+    origin = { position: new T.Vector3(), view: null }
+  const approach = intro(0).travel
+  let yaw = 0,
+    breath = 0,
+    emote = 0,
+    launch = false,
+    opening = false,
+    lead = 0
+  const idle = { idle: true, emote: 0 }
+  // Compile alone does not upload instance streams and textures. Exercise the
+  // first pursuit draw under the loading cover before starting any race clock.
+  function primeTrack() {
+    camera.position.set(0, 3.44, 5.62)
+    camera.rotation.x = -0.223
+    camera.updateProjectionMatrix()
+    hero.select().pose(0, 0, 0, 0, null, quality)
+    cop.root.visible = true
+    cop.root.position.set(-0.81, 0.08, 1.43)
+    cop.pose(0, 0, 0, 0, null, quality)
+    world(6.2, 0, quality)
+    hazards(
+      {
+        rows: [
+          { pattern: 'cwb', token: 0, z: 9 },
+          { pattern: '.t.', tick: 30, token: 0, z: 24 },
+        ],
+      },
+      0,
+      0,
+      0,
+    )
+    animateEffects(0.016, 0, quality, 0, true, false, true, {
+      trailGain: 1,
+      slide: 0,
+      jump: 0,
+      dodge: 0,
+    })
+    display(scene, camera, quality, 0, 0)
+    cop.root.visible = false
+  }
+  primeTrack()
+  function stage(id, now, layout, switched, gear = null, preview = false) {
+    pack.hide()
+    glints.begin(now * 0.001)
+    beam(null, null, 0)
+    staging = true
+    ring.material.opacity = 0.88
+    cop.root.rotation.y = 0
+    lighting(0)
+    if (ghost) ghost.root.visible = false
+    const model = hero.select(id, gear)
+    hero.root.position.set(0, 0.08, 0)
+    const age = (now - switched) * 0.001
+    idle.emote = age >= 0 && age < 0.8 ? Math.sin((age * Math.PI) / 0.8) : 0
+    hero.root.rotation.y = preview
+      ? Math.PI + now * 0.00083
+      : Math.PI + 0.33 + Math.sin(now * 0.00052) * 0.53 + idle.emote * 0.27
+    model.pose(now * 0.0027, 0, 0, 0, idle)
+    cop.root.visible = false
+    siren.position.set(-1.35, 2.53, 2.14)
+    siren.color.setHex(0xffdfb5)
+    siren.intensity = 8.9
+    hazards(null, 0, 0, 0)
+    ring.visible = true
+    ring.material.color.setHex(model.profile.accent)
+    world(6.2, now / 1000, quality)
+    idle.preview = preview
+    idle.trail = gear?.trail || 0
+    idle.trailGain = 1
+    idle.slide = idle.dodge = idle.jump = 0
+    animateEffects(
+      0.015,
+      now / 1000,
+      quality,
+      0,
+      false,
+      false,
+      true,
+      preview && idle.trail ? idle : null,
+    )
+    const w = innerWidth,
+      h = innerHeight
+    const z = (h * 2.34) / (Math.max(92, layout.height) * 2 * Math.tan(0.4))
+    camera.fov = (0.8 * 180) / Math.PI
+    camera.setViewOffset(w, h, w * 0.5 - layout.x, h * 0.5 - layout.y, w, h)
+    camera.position.set(-0.19 * z, 1.38, z)
+    camera.lookAt(0, 1.14, 0)
+    origin.position.copy(camera.position)
+    origin.fov = camera.fov
+    origin.view ??= {}
+    Object.assign(origin.view, camera.view)
+    yaw = hero.root.rotation.y
+    breath = now * 0.0027
+    emote = idle.emote
+    display(scene, camera, quality, 0, 0)
+  }
+  function render(game, p, tick, now, reduce = false, blur = true, ghostLevel = 'On') {
+    if (staging) {
+      staging = false
+      camera.clearViewOffset()
+      camera.aspect = innerWidth / innerHeight
+      hero.root.rotation.y = 0
+      lastTrack = null
+    }
+    const cue = intro(tick, shot),
+      cut = game.quickStart
+    const cinematic = tick < 0 && !cut && !!origin.view
+    ring.visible = cinematic && cue.fade < 1
+    ring.material.opacity = 0.88 * (1 - cue.fade)
+    const seat = game.state.players.indexOf(p)
+    const route = game.tracks[seat]
+    const next = seat ? p.next : game.state.next
+    const contact = seat ? p.contactTick : game.state.contactTick
+    const newRace = lastTrack !== game.track
+    const reset = newRace || lastId !== p.id
+    if (reset) {
+      budgetStart = samples = 0
+      lastId = p.id
+      lastTrack = game.track
+      tokens = p.tokens
+      coins = p.coins || 0
+      smash = p.smashTick ?? -1
+      pickup = p.pickupTick ?? -1
+      captureAt = -1
+      grazed = -2
+      hits = p.hits
+      rowIndex = next
+      hero.select(p.runnerId, p.gear)
+      x = (p.lane - 1) * 2.4
+      velocity = height = slide = tilt = freeze = 0
+      impactAt = -1000
+      // A camera handoff keeps the original approach distance. Resetting
+      // it here would make the bridge and scenery jump backwards.
+      if (newRace) {
+        camX = x
+        opening = cinematic
+        lead = opening ? distance(1, game.track) * 20 : 0
+      }
+      launch = false
+      officer = 6
+      cop.root.rotation.y = 0
+      if (impact) impact.style.opacity = 0
+    }
+    // Freeze presentation only. The referee, swipes and predicted clock continue.
+    if (p.out && captureAt < 0) {
+      captureAt = now
+      dustReleased = false
+      captureOfficer = Math.min(4.2, Math.max(1.4, officer))
+      freeze = now + 200
+      sound('whistle')
+    }
+    if (p.hits > hits) {
+      hits = p.hits
+      freeze = Math.max(freeze, now + (reduce ? 20 : 40))
+      impactAt = now
+      if (impact) {
+        impact.style.setProperty('--edgeX', [10, 50, 90][p.lane] + '%')
+        impact.style.opacity = reduce ? 0.3 : 0.78
+      }
+    }
+    if (now < freeze) return
+    const busted = captureAt >= 0
+    const outro = busted ? Math.max(0, (now - captureAt) * 0.001 - 0.2) : 0
+    const grab = ease(outro, 0.7, 1.29)
+    const skid = busted ? ease(outro, 0.42, 0.7) * (1 - ease(outro, 0.78, 1.13)) : 0
+    const fallDust = busted && !dustReleased && outro >= 0.43
+    if (fallDust) {
+      dustReleased = true
+      sound('slam')
+    }
+    // The presets are pixel-ratio ceilings. Reduce only on sustained pressure,
+    // never during a hit, tab suspension or initial warm-up.
+    const minRatio = quality === 0 ? 0.8 : 0.9
+    if (quality !== 2 && ratio > minRatio && tick > 20) {
+      if (!budgetStart || now - last > 200) {
+        budgetStart = now
+        samples = 0
+      } else if (++samples >= 90) {
+        const fps = (samples * 1000) / (now - budgetStart)
+        if (fps < 56) {
+          ratio = Math.max(minRatio, Math.floor(ratio * Math.sqrt(fps / 63) * 10) / 10)
+          renderer.setPixelRatio(ratio)
+        }
+        samples = 0
+        budgetStart = now
+      }
+    }
+    const dt = Math.max(0.001, Math.min(0.08, (now - last) / 1000))
+    last = now
+    const pre = cinematic ? (cue.travel - approach) * lead : 0
+    const trial = game.track.mode === 'trial',
+      state = game.state
+    const t = Math.max(0, tick),
+      progress = trial
+        ? state.progress +
+          Math.max(0, tick - state.tick) * (tick < state.slowUntil ? 0.64 : 1 + state.flow)
+        : state.tick < 0 || p.progress == null
+          ? t
+          : p.progress + (busted ? 0 : Math.max(0, tick - state.tick) * (p.rate || 1)),
+      d = trial ? Math.min(1000, distance(progress, game.track)) : distance(progress, game.track),
+      phase = stridePhase(cinematic ? tick : t, d + pre)
+    const night = game.track.mode === 'free' ? T.MathUtils.smoothstep(d, 350, 2100) : 0
+    lighting(night)
+    if (trial && tick >= 0) replay(game, t, d, reset || t < 1)
+    else if (ghost) ghost.root.visible = false
+    const danger = tick >= 0 && (sudden(game.track, t) || t < p.until) && !p.out && !game.state.over,
+      target = (p.lane - 1) * 2.4
+    motion.update(p, tick, dt, phase, reset)
+    motion.dt = dt
+    motion.resetPose = reset && !cinematic
+    chase.dt = dt
+    chase.resetPose = !cop.root.visible
+    motion.shot = cinematic ? cue : null
+    motion.ready = tick < 0 && !cinematic
+    motion.breath = breath + cue.time * 2.7
+    motion.emote = cinematic ? emote * (1 - cue.fade) : 0
+    const rate =
+      (distance(progress + 1, game.track) - distance(progress, game.track)) * 20 * (p.rate || 1)
+    const surge = p.power === 'surge'
+    camLift = reset ? motion.roof : T.MathUtils.damp(camLift, motion.roof, 12, dt)
+    motion.trail = surge ? 3 : p.power === 'spring' ? 2 : p.gear?.trail || 0
+    if (busted) {
+      motion.endTime = outro
+      motion.slide = motion.jump = motion.roll = motion.stumble = motion.bank = motion.compression = 0
+      motion.dive = false
+      motion.height *= 1 - ease(outro, 0, 0.32)
+    }
+    motion.pace = ease(rate, 13, 40)
+    hero.root.rotation.y = cinematic ? yaw * (1 - cue.turn) : 0
+    x = motion.x
+    slide = motion.slide
+    height = motion.height + motion.hop + (cinematic ? cue.hop * 0.21 : 0)
+    const air = motion.jump
+    hero.root.position.set(x, 0.08 + height + motion.roof, 0)
+    const actor = hero.select(p.runnerId, p.gear)
+    actor.pose(phase, motion.bank, air, slide, motion, cinematic && cue.run === 0 ? 2 : quality)
+    const newCoin = p.coins > coins
+    const shattered = (p.smashTick ?? -1) > smash
+    if (newCoin) sound('coin')
+    if ((p.pickupTick ?? -1) > pickup) sound('power')
+    if (shattered) sound('slam')
+    coins = p.coins || 0
+    smash = p.smashTick ?? -1
+    pickup = p.pickupTick ?? -1
+    if (cinematic && !launch && cue.time >= 0.55) {
+      sound('gasp')
+      launch = true
+    }
+    if (motion.foot) sound('step', motion.foot)
+    if (motion.landed) sound(motion.slam ? 'slam' : 'land')
+    if (next < rowIndex) rowIndex = next
+    if (next > rowIndex) {
+      const row = route.rows[next - 1]
+      if (row && p.hitTick !== (contact ?? row.tick) && !p.out) {
+        const side = nearMiss(row, p, motion, contact)
+        if (side) {
+          sound('near', side)
+          if (motion.dodgeTime < 0.16) {
+            motion.stumbleTime = 0.04
+            grazed = now * 0.001
+          }
+        }
+      }
+      rowIndex = next
+    }
+    const pursuit = opening && tick < 40 && !p.out && !state.over
+    officer = busted
+      ? T.MathUtils.lerp(captureOfficer, -0.28, ease(outro, 0.05, 0.92))
+      : cinematic
+        ? -16 + 12 * cue.arrival + 5.43 * cue.pursuit
+        : T.MathUtils.damp(officer, danger || pursuit ? 1.43 : 6, 5, dt)
+    cop.root.visible = cinematic ? cue.time > 0.43 : officer < 4.65
+    chase.reach = cinematic ? cue.look : 0
+    chase.grab = grab
+    if (cop.root.visible) {
+      cop.root.rotation.y = cinematic ? Math.PI * (1 - cue.pursuit) : 0
+      const side = cinematic
+        ? -0.81 + 0.13 * Math.max(0, -officer)
+        : busted
+          ? -0.59
+          : x < -0.6
+            ? 0.81
+            : -0.81
+      cop.root.position.set(x + side, 0.08 + motion.roof, officer)
+      if (busted) {
+        targetLight.setFromMatrixPosition(actor.neck.matrixWorld).add(hero.root.position)
+        chase.collar = collar.copy(targetLight).sub(cop.root.position)
+        chase.grabSide = 1
+      }
+      const patrolPhase = busted ? Math.min(outro, 0.88) * 14 : phase * 0.53
+      cop.pose(patrolPhase, Math.sin(patrolPhase) * 0.15 * (1 - grab), 0, 0, chase, quality)
+    }
+    beam(cop, targetLight, grab)
+    const flash = !reduce && Math.sin(tick * 0.65) > 0
+    siren.position.set(cop.root.position.x + (flash ? 0.22 : -0.22), 1.57, officer + 0.21)
+    siren.color.setHex(flash ? 0xff1028 : 0x006fff)
+    siren.intensity = (danger || pursuit) && cop.root.visible ? (reduce ? 0.75 : 2.35) : 0
+    siren.position.y += motion.roof
+    if (busted) {
+      siren.position.set(x - 0.43, 0.96 + motion.roof, officer - 0.21)
+      siren.color.setHex(grab > 0.3 ? 0xffd979 : reduce || outro < 0.39 ? 0xff273b : 0x287dff)
+      siren.intensity = reduce ? 1.2 : 2.9
+    }
+    if (cinematic && cue.time < 1.45) {
+      const w = ease(cue.time, 0, 0.17) * (1 - ease(cue.time, 0.94, 1.45))
+      siren.position.lerp(alertPos.set(Math.sin(tick * 0.46) * 2.3, 1.06, -1.65), w)
+      siren.intensity += w * (reduce ? 3 : 14)
+      if (cue.time < 0.17) {
+        siren.color.lerp(warmFill, 1 - w)
+        siren.position.lerp(fillPos, 1 - w)
+        siren.intensity += 8.9 * (1 - w)
+      }
+    }
+    if (reset) motion.kicked = false
+    const kick = cinematic && cue.run > 0.48 && !motion.kicked
+    if (kick) {
+      motion.kicked = true
+      sound('slam')
+    }
+    motion.trailGain = cinematic ? cue.run : 1
+    motion.skidX = skid ? cop.root.position.x : null
+    motion.skidZ = skid ? officer : null
+    const graze = 1 - ease(now * 0.001 - grazed, 0, 0.28)
+    animateEffects(
+      dt,
+      now * 0.001,
+      quality,
+      Math.max(slide, skid, graze),
+      p.tokens > tokens || newCoin || shattered,
+      motion.landed || kick || fallDust,
+      reset,
+      motion,
+    )
+    tokens = p.tokens
+    world(
+      d + pre + (opening ? 6.2 + approach * lead : 0),
+      now / 1000,
+      quality,
+      night,
+      // Include 9:16 phones in the portrait chase budget. Keep both banks
+      // during side-on camera moves and retain the full Ultra frustum.
+      !busted && camera.aspect <= (quality === 2 ? 0.5 : 9 / 16) && (!cinematic || cue.orbit === 1),
+    )
+    hazards(route, progress, d + pre, next, p, tick)
+    // Closed-form critical damping stays stable during uneven frame times.
+    const follow = target * (camera.aspect < 0.8 ? 0.836 : 0.46),
+      offset = camX - follow
+    const w = 19,
+      decay = Math.exp(-w * dt),
+      change = velocity + w * offset
+    camX = follow + (offset + change * dt) * decay
+    velocity = (velocity - w * change * dt) * decay
+    tilt = T.MathUtils.damp(tilt, Math.max(-0.043, Math.min(0.043, -velocity * 0.004)), 10, dt)
+    const age = (now - impactAt) / 1000,
+      shake = reduce ? 0 : (age < 0.68 ? Math.exp(-age * 9) : 0) + 0.28 * graze
+    if (impact) impact.style.opacity = age < 0.68 ? (reduce ? 0.32 : 1) * Math.exp(-age * 9) : 0
+    const speed = Math.min(1, t / 2000)
+
+    const blurGain =
+      tick < 0 || reduce || !blur || !quality || busted
+        ? 0
+        : Math.max(T.MathUtils.smoothstep(rate, 23, 39), sudden(game.track, t) ? 0.62 : 0)
+    if (speedLines) speedLines.style.opacity = blurGain * 0.3
+    camera.position.set(
+      camX + 0.132 * shake * Math.sin(age * 157),
+      3.44 +
+        (reduce ? 0 : Math.sin(phase * 2) * 0.023) +
+        0.12 * height +
+        camLift -
+        (reduce ? 0 : 0.12 * motion.compression) +
+        shake * 0.105 * Math.sin(age * 111),
+      5.62,
+    )
+    camera.rotation.set(
+      -0.223 + 0.021 * shake * Math.sin(age * 87),
+      0,
+      (reduce ? 0 : tilt) + 0.026 * shake * Math.cos(age * 113),
+    )
+    camera.fov =
+      (camera.aspect < 0.85 ? 65 : 56) +
+      speed * 5.7 +
+      air * 2 +
+      slide +
+      1.65 * shake +
+      (reduce ? 0 : 7 * ease(p.rate || 1, 1, 1.38))
+    if (cinematic && cue.orbit < 1) {
+      const u = cue.orbit,
+        v = 1 - u,
+        sweep = reduce ? 0 : Math.sin(Math.PI * u)
+      const framing = origin.view
+      const angle = -0.18776195 * v + sweep * 1.56
+      const radius = T.MathUtils.lerp(Math.hypot(origin.position.x, origin.position.z), 5.62, u)
+      const r = Math.min(
+        T.MathUtils.lerp(radius, 3.59, sweep * sweep),
+        3.66 / Math.max(0.01, Math.abs(Math.sin(angle))),
+      )
+      camera.position.set(
+        Math.sin(angle) * r,
+        1.38 * v + camera.position.y * u - 0.56 * sweep,
+        Math.cos(angle) * r,
+      )
+      camera.lookAt(
+        0,
+        1.14 * v + (camera.position.y - Math.tan(-camera.rotation.x) * r) * u,
+        0.42 * sweep * sweep,
+      )
+      camera.fov = origin.fov * v + camera.fov * u + 19 * sweep * sweep + (reduce ? 0 : 5 * cue.look)
+      const off = 1 - ease(cue.time, 0.45, 1.23)
+      camera.setViewOffset(
+        innerWidth,
+        innerHeight,
+        framing.offsetX * off,
+        framing.offsetY * off,
+        innerWidth,
+        innerHeight,
+      )
+    } else if (camera.view?.enabled) camera.clearViewOffset()
+    if (busted) {
+      const zoom = ease(outro, 0.08, 1.24)
+      const azimuth = zoom * (reduce ? 0.34 : 1.32) * (x > 1 ? -1 : 1)
+      const radius = T.MathUtils.lerp(5.62, 3.34, zoom)
+      camera.position.set(
+        x + radius * Math.sin(azimuth),
+        motion.roof + T.MathUtils.lerp(3.44, 1.67, zoom),
+        -0.4 * zoom + radius * Math.cos(azimuth),
+      )
+      camera.lookAt(x - 0.19 * zoom, motion.roof + T.MathUtils.lerp(2.12, 0.64, zoom), -0.34 * zoom)
+      camera.fov = T.MathUtils.lerp(camera.fov, 51, zoom)
+    }
+    camera.updateProjectionMatrix()
+    glints.begin(now * 0.001)
+    glints.add(p, hero.root.position)
+    pack.update(
+      camera,
+      state.players,
+      seat,
+      tick,
+      dt,
+      phase,
+      reset,
+      ghostLevel,
+      reduce,
+      cinematic ? cue.hud : busted ? 1 - ease(outro, 0, 0.53) : 1,
+      motion.pace,
+      glints,
+      game,
+    )
+    glints.end()
+    display(scene, camera, quality, night, blurGain)
+  }
+  return {
+    render,
+    stage,
+    setQuality,
+    info: renderer.info,
+    get proximity() {
+      return Math.max(0, Math.min(1, (6 - officer) / 4.57))
+    },
+  }
+}
