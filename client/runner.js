@@ -494,6 +494,12 @@ export function runner(
     part(elbow, limb, dark, 0, -0.228, 0, 0.134, 0.051, 0.135)
     const hand = joint(elbow, 0, -0.323, -0.019)
     part(hand, ball, cop ? dark : skin, 0, 0, 0, 0.071, 0.101, 0.076)
+    if (cop && side < 0) {
+      // Hand lamp shares the uniform's packed geometry.
+      part(hand, block, dark, 0, -0.055, 0, 0.073, 0.32, 0.083)
+      part(hand, block, chrome, 0, -0.204, 0, 0.11, 0.075, 0.11)
+      part(hand, block, white, 0, -0.246, 0, 0.091, 0.014, 0.09)
+    }
     part(arm, limb, dark, 0, -0.256, 0, 0.164, 0.031, 0.164)
     part(arm, limb, cop ? white : coat, 0, -0.292, 0, 0.15, 0.014, 0.15)
     legs.push({ side, leg, knee, shoe, arm, elbow, hand })
@@ -575,6 +581,7 @@ export function runner(
         breath = motion?.breath ?? phase,
         t = motion?.endTime || 0
       const fall = motion?.captured ? T.MathUtils.smoothstep(t, 0, 0.53) : 0
+      const brake = cop ? motion?.skid || 0 : 0
       const grab = cop ? motion?.grab || 0 : 0
       const win = motion?.won ? Math.min(1, t * 3.8) : 0
       const cheer = win * (0.8 + 0.2 * Math.sin(t * 11)) + (motion?.emote || 0)
@@ -592,7 +599,7 @@ export function runner(
       const twist = (cop ? 0.26 : 0.19) * Math.sin(phase) * run
       const bend = 0.25 * ready + 0.21 * spring + 0.095 * drive + 0.13 * stumble
       hips.position.y =
-        (cop ? 1.008 : 0.963) +
+        (cop ? 0.958 - 0.113 * brake : 0.963) +
         bob -
         bend -
         0.685 * slide -
@@ -602,15 +609,16 @@ export function runner(
         0.009 * idle * Math.sin(breath) -
         0.072 * recoil +
         0.035 * (shot?.hop || 0)
-      hips.position.x = idle * 0.023 * Math.sin(breath * 0.64) + (cop ? 0.103 * Math.sin(phase) : 0)
+      hips.position.x =
+        idle * 0.023 * Math.sin(breath * 0.64) + (cop ? 0.035 * Math.cos(phase) * run : 0)
       body.scale.y = 1 - 0.068 * recoil + 0.046 * (shot?.hop || 0)
       hips.rotation.set(
         -Math.PI * 2 * roll - 1.43 * fall,
-        twist + bank * (jump ? 0.96 : 0.63) + 0.49 * slide + 0.15 * fall,
-        0.14 * bank - 0.12 * fall,
+        cop ? 0 : twist + bank * (jump ? 0.96 : 0.63) + 0.49 * slide + 0.15 * fall,
+        cop ? 0 : 0.14 * bank - 0.12 * fall,
       )
       body.rotation.set(
-        -(cop ? 0.48 : 0.21 + 0.155 * pace) * run -
+        -(cop ? 0.3 + 0.14 * pace - 0.43 * brake : 0.21 + 0.155 * pace) * run -
           0.92 * grab +
           0.245 * recoil -
           0.18 * reach -
@@ -653,8 +661,8 @@ export function runner(
         // Contact at phase 0 and pi. Flex peaks after toe-off, before the next knee drive.
         const recovery = Math.max(0, s * Math.sin(phase - 0.94))
         const push = Math.max(0, -f)
-        const driveAngle = cop ? 0.33 + 0.29 * f : 0.18 + (0.8 + 0.18 * pace) * f
-        const point = cop && !lead ? reach : 0
+        const driveAngle = 0.18 + (0.8 + 0.18 * pace) * f
+        const point = cop && !lead ? Math.max(reach, 0.32 * run) : 0
         l.arm.position.y = 0.565 + 0.083 * recoil
         l.hand.rotation.x = -0.15 * run + 0.47 * recoil
         l.leg.rotation.set(
@@ -666,14 +674,12 @@ export function runner(
             fall * 0.14 +
             grab * (lead ? 1.17 : 0.41),
           slide * s * 0.32 + cross * 0.5,
-          s * (cop ? 0.041 + 0.39 * push : -0.018 + 0.091 * idle + 0.1 * win) +
+          s * (-0.018 + 0.091 * idle + 0.1 * win) +
             bank * (0.34 + 0.29 * f) +
             slide * (lead ? 0.025 : -0.64),
         )
         l.knee.rotation.x =
-          run *
-            ((cop ? -0.59 + 0.24 * push : -0.262 - 1.396 * recovery * recovery) -
-              jump * (0.94 - 0.22 * s)) -
+          run * (-0.262 - 1.396 * recovery * recovery - jump * (0.94 - 0.22 * s)) -
           0.78 * recoil -
           2 * flex -
           slide * (lead ? 0.16 : 1.96) -
@@ -681,7 +687,7 @@ export function runner(
           grab * 1.32 -
           0.73 * spin
         l.arm.rotation.set(
-          (-1.05 * f - 0.46) * run * (1 - point) +
+          ((cop ? -0.84 : -1.05) * f - 0.46) * run * (1 - point) +
             1.94 * point +
             1.14 * recoil +
             cross * 1.49 +
@@ -713,7 +719,8 @@ export function runner(
           0.63 * win +
           slide * (lead ? 0.55 : 0.14) +
           spin * 1.45 +
-          fall * 0.37
+          fall * 0.37 +
+          (cop && !lead ? 1.6 * grab : 0)
         l.shoe.rotation.x = cop
           ? -(l.leg.rotation.x + l.knee.rotation.x)
           : (-0.44 * push + 0.22 * recovery) * run - 0.33 * jump + flex - 0.51 * slide
@@ -728,7 +735,36 @@ export function runner(
       // Solve thigh and calf from a ground-space ankle target during
       // stance. A metre of forward travel moves the planted shoe back
       // one metre. Blend to the recovery arc after the toe rolls off.
-      if (!cop && run > 0.5 && !motion?.airborne && Math.abs(bank) < 0.06) {
+      if (cop) {
+        // Solve in the travel plane. The wheels sit .166 m below the
+        // ankle, and the ankle joint is .031 m behind the shin axis.
+        const shin = Math.hypot(0.445, 0.031),
+          offset = Math.atan2(0.031, 0.445)
+        const plant = Math.max(brake, grab, idle)
+        for (const l of legs) {
+          const angle = phase - (l.side > 0 ? 0 : Math.PI)
+          const swing = Math.sin(angle)
+          const travel = Math.atan2(swing, Math.cos(angle)) / strideRadians
+          const excursion = 0.22 + 0.19 * Math.tanh((Math.abs(travel) - 0.22) / 0.19)
+          const sweep = 1 - T.MathUtils.smoothstep(Math.PI - Math.abs(travel) * strideRadians, 0, 0.84)
+          const back = Math.abs(travel) <= 0.22 ? travel : Math.sign(swing) * excursion * (1 - sweep)
+          const lift =
+            0.39 *
+            (0.5 - 0.5 * Math.cos(angle)) *
+            (1 + 0.53 * swing) *
+            T.MathUtils.smoothstep(Math.abs(travel), 0.22, 0.81)
+          const z = T.MathUtils.lerp(back, -l.side * 0.285, plant)
+          const y = hips.position.y - 0.166 - lift * (1 - plant)
+          const knee = -Math.acos(
+            T.MathUtils.clamp((y * y + z * z - 0.438 ** 2 - shin ** 2) / (2 * 0.438 * shin), -1, 1),
+          )
+          const thigh =
+            Math.atan2(-z, y) - Math.atan2(shin * Math.sin(knee), 0.438 + shin * Math.cos(knee))
+          l.leg.rotation.set(thigh, 0, 0)
+          l.knee.rotation.x = knee - offset
+          l.shoe.rotation.x = -thigh - l.knee.rotation.x - lift * 0.83 * (1 - plant)
+        }
+      } else if (run > 0.5 && !motion?.airborne && Math.abs(bank) < 0.06) {
         for (const l of legs) {
           const angle = phase - (l.side > 0 ? 0 : Math.PI)
           const z = Math.atan2(Math.sin(angle), Math.cos(angle)) / strideRadians

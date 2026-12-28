@@ -1463,24 +1463,67 @@ body.preview #overlay {
   font-style: normal;
   font-size: 12px;
 }
+#hud:not(.soloRace) #stats time {
+  display: none;
+}
 #hud #badges {
+  --row: clamp(25px, 3.55dvh, 31px);
+  position: relative;
+  width: clamp(138px, 41vw, 184px);
+  height: 0;
   gap: 4px;
   margin-top: 3px;
 }
 #hud #badges button.badge {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 0;
-  width: clamp(48px, 14.7vw, 68px);
-  height: 49px;
-  border: 0;
-  border-radius: 8px;
+  position: absolute;
+  inset: 0 auto auto 0;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px 0 2px;
+  width: 100%;
+  min-height: 0;
+  height: calc(var(--row) - 2px);
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: #300733e3;
+  color: var(--cream);
   box-shadow: none;
-  background: transparent;
+  transform: translateY(calc(var(--place, 0) * var(--row)));
+  transition:
+    transform 320ms cubic-bezier(0.22, 0.85, 0.24, 1),
+    opacity 220ms;
   opacity: 1;
   filter: none;
   cursor: default;
+}
+#hud #badges button.badge[aria-current='true'] {
+  border-color: var(--seat);
+  background: #461049f2;
+}
+#hud #badges button.badge.out {
+  opacity: 0.68;
+}
+#hud #badges em {
+  flex: none;
+  width: 20px;
+  font: var(--rail);
+  font-size: 16px;
+  color: var(--gold);
+}
+#hud #badges .out em {
+  font-size: 10px;
+  color: #ff9db8;
+}
+#hud #badges b {
+  margin-left: auto;
+  font:
+    700 10px Barlow,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+  text-transform: none;
 }
 #hud #badges button.badge:after {
   display: none;
@@ -1488,8 +1531,9 @@ body.preview #overlay {
 #hud #badges .badge span {
   display: grid;
   place-items: center;
-  width: 27px;
-  height: 27px;
+  flex: none;
+  width: 19px;
+  height: 19px;
   border-radius: 50%;
   background: #430f43e8;
   border: 1.5px solid currentColor;
@@ -1498,6 +1542,7 @@ body.preview #overlay {
   color: var(--c);
 }
 #hud #badges .badge small {
+  min-width: 0;
   font:
     700 11px Barlow,
     sans-serif;
@@ -1508,9 +1553,10 @@ body.preview #overlay {
   overflow: hidden;
   letter-spacing: 0;
   text-transform: none;
-  background: #300733df;
+  background: transparent;
   color: white;
-  padding: 0 5px;
+  padding: 0;
+  font-size: 12px;
   border-radius: 6px;
 }
 #hud #badges .out small {
@@ -1527,6 +1573,7 @@ body.preview #overlay {
 #hud #badges [aria-current='true'] small {
   color: var(--lime);
 }
+#hud.captured #badges,
 #hud.captured #watch,
 #hud.captured #event,
 #hud.captured #toast,
@@ -1536,8 +1583,8 @@ body.preview #overlay {
 #hud #captureTitle {
   position: absolute;
   left: 0;
-  width: min(62%, 410px);
-  top: max(calc(var(--top) + 108px), 17%);
+  width: 100%;
+  top: max(calc(var(--top) + 64px), 14%);
   font: var(--rail);
   text-align: center;
   font-size: clamp(42px, 8dvh, 80px);
@@ -1555,11 +1602,53 @@ body.preview #overlay {
   display: flex;
   gap: 4px;
   align-items: center;
-  color: var(--aura);
-  background: #360a3ce8;
-  padding: 4px 7px 4px 4px;
-  border-radius: 22px;
+  padding: 4px;
+  border-radius: 12px;
   font-size: 12px;
+}
+#powerHud > div {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  color: var(--aura);
+  width: clamp(32px, 9.6vw, 44px);
+}
+#powerHud span {
+  font:
+    700 clamp(9px, 2.6vw, 12px) Barlow,
+    sans-serif;
+  letter-spacing: 0;
+}
+#powerHud .expiring i {
+  animation: expire 0.36s ease-in-out infinite alternate;
+}
+@keyframes expire {
+  to {
+    opacity: 0.52;
+    transform: scale(0.9);
+  }
+}
+@media (max-width: 760px) {
+  #hud:has(#badges:not([hidden])) #broadcast {
+    left: auto;
+    right: var(--right);
+    transform: none;
+    width: 49%;
+    top: calc(var(--top) + 111px);
+  }
+  #hud #broadcast :is(#event, #toast):not(:empty) {
+    text-align: center;
+    font-size: 15px;
+    padding: 5px 8px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #hud #badges button.badge {
+    transition: none;
+  }
+  #powerHud .expiring i {
+    animation: none;
+  }
 }
 #powerHud i {
   width: 26px;
@@ -1580,13 +1669,13 @@ body.preview #overlay {
   border-radius: 50%;
 }
 #powerHud:not([hidden]) ~ #fps {
-  top: calc(var(--top) + 96px);
+  top: calc(var(--top) + 111px);
 }
 #hud.soloRace #powerHud {
   top: calc(var(--top) + 91px);
 }
 #hud.soloRace #powerHud:not([hidden]) ~ #fps {
-  top: calc(var(--top) + 130px);
+  top: calc(var(--top) + 148px);
 }
 #earnings {
   padding: 10px 12px;
@@ -2101,10 +2190,14 @@ body.preview #overlay {
 }
 #panel #catalog {
   display: grid;
-  grid-template-columns: 1.45fr .78fr 1.22fr;
+  grid-template-columns: 1.45fr 0.78fr 1.22fr;
   align-items: stretch;
 }
-#panel #catalog button { min-width: 0; font-size: clamp(11px,3vw,14px); line-height: 1.1; }
+#panel #catalog button {
+  min-width: 0;
+  font-size: clamp(11px, 3vw, 14px);
+  line-height: 1.1;
+}
 #panel[data-category='hat'] {
   --accentKite: #62f3ff;
   --tone: #006b84;
@@ -2446,25 +2539,66 @@ button.primary:active:not(:disabled) {
 }
 
 /* The formation labels stay inside the live camera's free stage. */
-.squadNames { position:absolute; inset:0; pointer-events:none; }
+.squadNames {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
 .squadNames > div {
-  position:absolute; top:0; left:0;
-  text-align:center; line-height:1.16;
-  background: #240f2bea; color: #fff8ea;
+  position: absolute;
+  top: 0;
+  left: 0;
+  text-align: center;
+  line-height: 1.16;
+  background: #240f2bea;
+  color: #fff8ea;
   border-radius: 9px;
   border: 1px solid var(--team);
   box-shadow: 0 2px 4px #30162c70;
-  padding:2px 3px;
+  padding: 2px 3px;
 }
-.squadNames b { font-size:clamp(10px, 2.6vw, 13px); display:block; text-overflow:ellipsis; white-space:nowrap; overflow:hidden; }
-.squadNames small { display:block; font-size:9px; letter-spacing:.045em; color:var(--team); }
-.squadNames .ready small { color:#72ffb5 }
-#home.crew #modelArea { padding-inline:0 }
-#home.crew #modelArea .kit { width:46px; left:auto; right:auto; font-size:10px }
-#home.crew #modelArea :is(#daily,#store) { left:0 }
-#home.crew #modelArea :is(#wallet,#editName){ right:0 }
-#home.crew #wallet { min-width:44px; padding-inline:5px; font-size:12px }
-#home.crew .arrow { width:45px; height:45px }
-@media (orientation:landscape) {
-  #home.crew #showcase {width:100%}
+.squadNames b {
+  font-size: clamp(10px, 2.6vw, 13px);
+  display: block;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.squadNames small {
+  display: block;
+  font-size: 9px;
+  letter-spacing: 0.045em;
+  color: var(--team);
+}
+.squadNames .ready small {
+  color: #72ffb5;
+}
+#home.crew #modelArea {
+  padding-inline: 0;
+}
+#home.crew #modelArea .kit {
+  width: 46px;
+  left: auto;
+  right: auto;
+  font-size: 10px;
+}
+#home.crew #modelArea :is(#daily, #store) {
+  left: 0;
+}
+#home.crew #modelArea :is(#wallet, #editName) {
+  right: 0;
+}
+#home.crew #wallet {
+  min-width: 44px;
+  padding-inline: 5px;
+  font-size: 12px;
+}
+#home.crew .arrow {
+  width: 45px;
+  height: 45px;
+}
+@media (orientation: landscape) {
+  #home.crew #showcase {
+    width: 100%;
+  }
 }

@@ -1,3 +1,5 @@
+import { trains, centerZ, lengthOf } from './train.js'
+import { active } from './powers.js'
 import { LANE_CENTERS, LANE_WIDTH } from './lanes.js'
 import * as T from './vendor/three.module.min.js'
 import { paint, luminous, metricUV } from './textures.js'
@@ -357,12 +359,15 @@ export function obstacles(scene, m) {
     for (let j = -3; j <= 3; j++)
       add('stripe', emissive, j * 0.282, y, 0.081, 0.142, 0.339, 0.053, -0.55, 0, cube, 0xffad0d)
   }
-  function coach(kind, z, len) {
-    add(kind, iron, 0, 1.286, z, 2.16, 2.13, len)
-    add(kind, amber, 0, 1.428, z, 2.18, 1.725, len + 0.02)
-    add(kind, iron, 0, 2.384, z, 2.21, 0.14, len + 0.12)
+  function coach(kind, part) {
+    const z = centerZ(part),
+      len = lengthOf(part)
+    const height = part.deckTopY - part.minY - 0.14
+    add(kind, iron, 0, part.minY + height / 2, z, 2.16, height, len)
+    add(kind, amber, 0, 1.4, z, 2.18, 1.71, len)
+    add(kind, iron, 0, part.deckTopY - 0.07, z, 2.21, 0.14, len)
     for (let s of [-1, 1]) {
-      add(kind, emissive, s * 1.036, 2.46, z, 0.054, 0.039, len, 0, 0, cube, 0xffd143)
+      add(kind, emissive, s * 1.036, part.deckTopY, z, 0.054, 0.039, len, 0, 0, cube, 0xffd143)
       add(kind, iron, s * 0.94, 1.43, z + len / 2 + 0.044, 0.117, 1.89, 0.13)
       add(kind, emissive, s * 0.73, 2.18, z + len / 2 + 0.071, 0.25, 0.129, 0.043, 0, 0, cube, 0xff3814)
       for (let j = 0; j < 6; j++)
@@ -373,20 +378,58 @@ export function obstacles(scene, m) {
     for (let i = 0; i < 6; i++)
       add(kind, iron, 0, 0.65 + i * 0.21, z + len / 2 + 0.037, 1.72, 0.067, 0.087)
   }
-  coach('wagon', -4.75, 9.5)
-  coach('roof', 0.5, 7)
-  coach('roof', -8, 6)
-  const incline = Math.atan2(2.4, 7)
-  add('roof', iron, 0, 1.22, 7.5, 2.17, 0.121, Math.hypot(7, 2.4), 0, incline)
+  const { wagon, first, second, ramp, coupler } = trains[0]
+  coach('wagon', wagon)
+  coach('roof', first)
+  coach('roof', second)
+  const thickness = coupler.deckTopY - coupler.minY
+  add(
+    'roof',
+    iron,
+    0,
+    coupler.minY + thickness / 2,
+    centerZ(coupler),
+    1.26,
+    thickness,
+    lengthOf(coupler),
+  )
+  const rise = ramp.deckTopY - ramp.minY,
+    incline = Math.atan2(rise, lengthOf(ramp))
+  const slopeLength = Math.hypot(lengthOf(ramp), rise)
+  add(
+    'roof',
+    iron,
+    0,
+    ramp.minY + rise / 2 - 0.06 / Math.cos(incline),
+    centerZ(ramp),
+    2.17,
+    0.12,
+    slopeLength,
+    0,
+    incline,
+  )
   for (let s of [-1, 1]) {
-    add('roof', emissive, s * 0.98, 1.31, 7.5, 0.095, 0.052, 7.38, 0, incline, cube, 0x6fff8c)
+    add(
+      'roof',
+      emissive,
+      s * 0.98,
+      rise / 2 + 0.04,
+      centerZ(ramp),
+      0.095,
+      0.052,
+      slopeLength,
+      0,
+      incline,
+      cube,
+      0x6fff8c,
+    )
     for (let k = -2; k <= 2; k++)
       add(
         'roof',
         emissive,
         s * 0.3,
-        1.32 + k * 0.412,
-        7.5 - k * 1.2,
+        rise / 2 + 0.06 + k * 1.2 * Math.tan(incline),
+        centerZ(ramp) - k * 1.2,
         0.75,
         0.06,
         0.133,
@@ -491,9 +534,13 @@ export function obstacles(scene, m) {
       for (let lane = 0; lane < 3; lane++) {
         const x = LANE_CENTERS[lane]
         let h = row.pattern[lane]
-        // Cut away the passed coach in the camera lane when the runner
-        // drops between cars. Keep the deck under a continuing roof jump.
-        if (train && z > 0 && lane === p?.lane && p.roofLane !== lane) continue
+        // Only cut away a struck car, never a good landing or the gap.
+        if (
+          train &&
+          lane === p?.lane &&
+          (p.blockedTrain === row.tick || (h === 'w' && z > 0 && p.roofLane !== lane))
+        )
+          continue
         if (train && row.ramp === lane) stamp('roof', x, 0, z)
         if (h === '.') continue
         if (
@@ -520,7 +567,7 @@ export function obstacles(scene, m) {
           const pickup = row.items[j]
           if (pickup.tick <= t || pickup.z - d >= 68) continue
           const power = pickup.kind !== 'coin'
-          const pull = !power && p?.power === 'magnet' ? Math.max(0, 1 - (pickup.z - d) / 14) : 0
+          const pull = !power && active(p, 'magnet') ? Math.max(0, 1 - (pickup.z - d) / 14) : 0
           const x = T.MathUtils.lerp(
             LANE_CENTERS[pickup.lane],
             LANE_CENTERS[p?.lane ?? pickup.lane],

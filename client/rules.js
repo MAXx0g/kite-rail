@@ -9,6 +9,8 @@ import {
   seatSeed,
   routes,
 } from './course.js'
+import { deckTopY, trains, trainPart, rampHeight, stepTolerance } from './train.js'
+import { active, collect, removePower, updatePower } from './powers.js'
 import { bots } from './ai.js'
 import { canJump, clearance, flightTicks } from './motion.js'
 export function sudden(track, t) {
@@ -47,10 +49,16 @@ export function match(seed, count = 4, vote = false, preset = 'JUMPS', options =
         rate: 1,
         roof: 0,
         roofLane: -1,
+        blockedTrain: -1,
         roofFall: 0,
         leftRoofAt: -99,
         springJump: false,
         jumpBase: 0,
+        powerMask: 0,
+        powerEnds: { surge: 0, spring: 0, magnet: 0, shield: 0 },
+        powerSince: { surge: -100, spring: -100, magnet: -100, shield: -100 },
+        surgeStart: -100,
+        shieldBreak: -100,
         power: '',
         powerUntil: 0,
         smashTick: -100,
@@ -88,7 +96,7 @@ export function move(p, dir, t) {
     p.slide = -99
     p.jump = t
     p.jumpBase = p.roof || 0
-    p.springJump = p.power === 'spring' && p.powerUntil > t
+    p.springJump = active(p, 'spring') && (p.powerEnds?.spring || p.powerUntil) > t
   }
   if (dir === 'left' || dir === 'right') {
     const d = dir === 'left' ? -1 : 1
@@ -107,45 +115,43 @@ export function move(p, dir, t) {
 export function advanceLane(p, t) {
   if (p.queued && t >= p.moveAt) move(p, p.queued < 0 ? 'left' : 'right', t)
 }
-function updatePower(p, t) {
-  if (p.powerUntil && t >= p.powerUntil) {
-    p.power = ''
-    p.powerUntil = 0
-  }
-  const left = p.powerUntil - t
-  p.rate = p.power === 'surge' ? 1 + 0.38 * Math.min(1, left / 18, (101 - left) / 6) : 1
-}
-function surface(p, row, t, progress, track) {
-  if (row?.ramp == null || Math.abs(row.tick - progress) >= 20) return
-  const age = t - p.jump
+function surface(p, row, t, progress, track, prevY, supported) {
+  if (row?.ramp == null || Math.abs(row.tick - progress) >= 20) return false
   const z = distance(progress, track) - row.z
-  const ramp = p.lane === row.ramp
-  const tall = row.pattern[p.lane] === 'w'
-  const spring = p.springJump && age >= 5 && age <= 19
-  if ((ramp && z >= -11 && z <= -4) || (spring && (ramp || tall) && z >= -4 && z < 9))
-    p.roofLane = p.lane
-  if (p.roofLane === p.lane && z >= -11 && z < 11) {
-    if (z > 3 && z < 5 && age > flightTicks(p) && ramp) {
-      p.roofLane = -1
-    } else {
-      p.roofFall = 0
-      p.roof = Math.max(0, Math.min(2.4, ((z + 11) * 2.4) / 7))
-    }
+  const part = trainPart(row, p.lane, z)
+  if (!part) return false
+  const train = trains[part.lane]
+  const onRamp = part === train.ramp
+  const above = Math.max(prevY, p.roof + clearance(p, t)) >= part.deckTopY - stepTolerance
+  // Keep support across the coupler, even when a boosted tick skips
+  // the entire gap. Never grant a free elevator from underneath it.
+  if (!onRamp && !above && !(supported && part === train.first)) {
+    if (part === train.coupler || part === train.wagon || p.blockedTrain === row.tick) return false
+    p.blockedTrain = row.tick
+    return true
   }
+  p.roofLane = part.lane
+  p.roofFall = 0
+  p.roof = onRamp ? rampHeight(part, z) : part.deckTopY
+  return false
 }
 // Both the referee and the predicting client simulate the same deck contacts.
 // Item awards and collisions stay exclusively in step().
 export function advanceSurface(p, t, progress, route, next) {
   advanceLane(p, t)
-  if (p.roofLane !== p.lane) p.roofLane = -1
+  const prevY = p.roof + clearance(p, t - 1)
+  const supported = p.roofLane === p.lane && !p.roofFall
+  p.roofLane = -1
   if (p.roof > 0) {
     if (!p.roofFall) p.leftRoofAt = t
     p.roofFall += 0.08
     p.roof = Math.max(0, p.roof - p.roofFall)
     if (!p.roof) p.roofLane = -1
   }
-  surface(p, route.rows[next - 1], t, progress, route)
-  surface(p, route.rows[next], t, progress, route)
+  return (
+    surface(p, route.rows[next - 1], t, progress, route, prevY, supported) ||
+    surface(p, route.rows[next], t, progress, route, prevY, supported)
+  )
 }
 export function landOnDeck(p, t) {
   if (p.roof > 0 && p.jump >= 0 && t - p.jump > flightTicks(p) / 2 && !clearance(p, t)) {
@@ -162,14 +168,12 @@ function pickUp(p, row, t, from) {
     if (item.tick <= from || item.tick > p.progress) continue
     if (item.kind === 'coin') {
       if (
-        p.power === 'magnet' ||
+        active(p, 'magnet') ||
         (item.lane === p.lane && (item.y < 1.5 || p.roof >= item.y - 1.65 || (age >= 2 && age <= 16)))
       )
         p.coins++
     } else if (item.lane === p.lane) {
-      p.power = item.kind
-      p.pickupTick = t
-      p.powerUntil = item.kind === 'shield' ? 0 : t + (item.kind === 'surge' ? 100 : 160)
+      collect(p, item.kind, t)
     }
   }
 }
@@ -180,12 +184,16 @@ function hit(p, h, t, track, variant) {
     (h === 'c' &&
       ((p.jumpBase > 0 && clearance(p, t) >= 0.7) ||
         (t - p.jump >= 2 && t - p.jump <= flightTicks(p) - 2))) ||
-    (h === 'w' && p.springJump && t - p.jump >= 5 && t - p.jump <= 19) ||
+    (h === 'w' &&
+      (variant === 'roof' ? p.roof >= deckTopY : p.springJump && t - p.jump >= 5 && t - p.jump <= 19)) ||
     (h === 'b' && t - p.slide < 16)
   )
     return false
-  if (p.power === 'shield' || p.power === 'surge') {
-    if (p.power === 'shield') p.power = ''
+  if (active(p, 'surge') || active(p, 'shield')) {
+    if (!active(p, 'surge')) {
+      removePower(p, 'shield')
+      p.shieldBreak = t
+    }
     p.smashTick = t
     return false
   }
@@ -254,7 +262,7 @@ export function step(game, ai = false, forfeits = 0) {
     const row = route.rows[p.next]
     const contact = row && p.progress >= row.tick
     if (p.out) continue
-    advanceSurface(p, t, p.progress, route, p.next)
+    const blocked = advanceSurface(p, t, p.progress, route, p.next)
     const prev = route.rows[p.next - 1]
     const from = trial ? s.progress - (t < s.slowUntil ? 0.64 : 1 + s.flow) : p.progress - p.rate
     if (prev && p.progress - prev.tick < 20) pickUp(p, prev, t, from)
@@ -270,6 +278,12 @@ export function step(game, ai = false, forfeits = 0) {
     if (forfeits & (1 << i)) {
       p.out = true
       p.cause = 'Disconnected'
+    } else if (blocked) {
+      if (hit(p, 'w', t, route, 'roof') && trial) {
+        s.penalty += 2000
+        s.flow = 0
+        s.slowUntil = t + 21
+      }
     } else if (contact) {
       const crashed = hit(p, row.pattern[p.lane], t, route, row.variant)
       const collected = !crashed && p.lane === row.token

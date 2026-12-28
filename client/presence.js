@@ -1,3 +1,4 @@
+import { active, powerBits, powerKinds, expires } from './powers.js'
 import * as T from './vendor/three.module.min.js'
 
 // One transparent instanced stream. The vertex shader bends a unit grid
@@ -5,7 +6,7 @@ import * as T from './vendor/three.module.min.js'
 const powers = { surge: 0xff9134, spring: 0x46edff, magnet: 0xffc137, shield: 0x80bfff }
 const trails = [0, 0xffc328, 0x30edff, 0xff4720, 0xffffff]
 export function presence(scene, contact) {
-  const capacity = 128
+  const capacity = 224
   const geo = new T.PlaneGeometry(1, 1, 20, 12)
   const style = new T.InstancedBufferAttribute(new Float32Array(capacity * 4), 4).setUsage(
     T.DynamicDrawUsage,
@@ -99,7 +100,8 @@ export function presence(scene, contact) {
   const draw = new T.InstancedMesh(geo, material, capacity)
   const color = new T.Color(),
     pose = new T.Object3D(),
-    foot = new T.Vector3()
+    foot = new T.Vector3(),
+    blend = new T.Color()
   const slots = Array.from({ length: 4 }, () => ({ burst: -100, shatter: -100, smash: -100 }))
   const floor = -Math.PI / 2
   draw.frustumCulled = false
@@ -149,7 +151,6 @@ export function presence(scene, contact) {
         for (const s of slots) {
           s.burst = s.shatter = s.smash = -100
           s.air = false
-          s.power = ''
         }
     },
     arrival(pos, tint, age, pulse, opacity) {
@@ -186,111 +187,145 @@ export function presence(scene, contact) {
     add(p, pos, rig, opacity = 1, motion) {
       const hero = !!rig.suit
       const s = slots['ABCD'.indexOf(p.id)] || slots[0]
-      const power = p.out ? '' : p.power
-      const tint = powers[power]
       const { x, y, z } = pos
-      const ground = (motion.roof || 0) + 0.093
       if (hero) rig.suit.userData.aura.value.setScalar(0)
       else contact(pos, motion.roof || 0, 0.74)
-      if (s.power === 'shield' && p.smashTick > s.smash && !power) s.shatter = time
-      s.smash = p.smashTick
-      s.power = power
-      if (power !== 'spring') s.air = motion.airborne
+      if (p.shieldBreak > s.smash && tick - p.shieldBreak < 10) s.shatter = time
+      s.smash = p.shieldBreak ?? -100
+      if (!active(p, 'spring')) s.air = motion.airborne
       if (p.out) return
       burst(pos, powers.shield, (time - s.shatter) / 0.52, opacity, true)
       const trail = hero ? 0 : p.gear?.trail
-      if (!tint && !trail) return
-      const life = p.powerUntil ? Math.max(0, Math.min(1, (p.powerUntil - tick) / 30)) : 1
-      const pickup = Math.max(0, 1 - (tick - p.pickupTick) / 9) ** 2
-      const gain =
-        opacity *
-        (0.9 + 0.1 * Math.sin(time * 2.9) + 0.87 * pickup) *
-        life *
-        (1 - (1 - life) * 0.4 * (1 + Math.sin(time * 24)))
-      if (tint) {
-        if (hero) rig.suit.userData.aura.value.setHex(tint).multiplyScalar(gain)
-        stamp(tint, 13, gain / (1 + y - ground), x, ground, z, 1.86, 2.68, floor)
-        if (power === 'shield') {
-          const radius = 1 + 0.021 * Math.sin(time * 2.9)
+      if (trail)
+        for (const leg of rig.legs) {
+          foot.setFromMatrixPosition(leg.shoe.matrixWorld).add(pos)
+          stamp(trails[trail], trail, opacity, foot.x, foot.y, foot.z + 0.78, 0.17, 1.56, floor)
+        }
+      if (!p.powerMask && !p.power) return
+      let count = 0
+      for (const kind of powerKinds) if (active(p, kind)) count++
+      const weight = 1 / Math.sqrt(count || 1)
+      for (const power of powerKinds) {
+        if (!active(p, power)) continue
+        const tint = powers[power],
+          offset = powerBits[power] * 0.003
+        const ground = (motion.roof || 0) + 0.093 + offset
+        const end = expires(p, power)
+        const life = end ? Math.max(0, Math.min(1, (end - tick) / 30)) : 1
+        const pickup = Math.max(0, 1 - (tick - (p.powerSince?.[power] ?? p.pickupTick)) / 9) ** 2
+        const gain =
+          opacity *
+          (0.9 + 0.1 * Math.sin(time * 2.9) + 0.87 * pickup) *
+          life *
+          (1 - (1 - life) * 0.4 * (1 + Math.sin(time * 24)))
+        if (tint) {
+          if (hero) rig.suit.userData.aura.value.add(blend.setHex(tint).multiplyScalar(gain * weight))
           stamp(
             tint,
-            5,
-            gain * (hero ? 0.67 : 0.34),
+            13,
+            (gain * weight) / (1 + y - ground),
             x,
-            y + 1 - motion.slide * 0.45,
+            ground,
             z,
-            radius,
-            1.21 * radius - motion.slide * 0.41,
-            0,
-            0,
-            radius,
+            1.68 + offset * 22,
+            2.38 + offset * 28,
+            floor,
           )
-        } else if (power === 'magnet') {
-          stamp(tint, 9, gain, x, ground, z - 1, 5.44, 6.1, floor)
-        } else if (power === 'spring') {
-          if (motion.airborne !== s.air || motion.landed) s.burst = time
-          s.air = motion.airborne
-          const u = (time - s.burst) / 0.41
-          if (u < 1)
-            stamp(tint, 11, gain * (1 - u), x, ground, z, 0.43 + 3.5 * u, 0.43 + 3.5 * u, floor, 0, 1, u)
-        }
-        if (power === 'surge' || power === 'spring') {
-          for (let j = 0; j < (hero ? 12 : 4); j++) {
-            const u = (time * 2.54 + j * 0.618) % 1,
-              a = j * 2.4
-            const wind = power === 'surge'
+          if (power === 'shield') {
+            const radius = 1 + 0.021 * Math.sin(time * 2.9)
             stamp(
               tint,
-              12,
-              gain * Math.sin(u * 3.14),
-              x + Math.sin(a) * (wind ? 0.57 : 0.3),
-              y + (wind ? 0.94 + 0.77 * Math.cos(a) : u * 0.92),
-              z + (wind ? u * 2.1 : Math.cos(a) * 0.25),
-              0.026,
-              wind ? 0.52 : 0.24,
-              wind ? floor : 0,
+              5,
+              gain * (hero ? 0.67 : 0.34),
+              x,
+              y + 1 - motion.slide * 0.45,
+              z,
+              radius,
+              1.21 * radius - motion.slide * 0.41,
+              0,
+              0,
+              radius,
             )
+          } else if (power === 'magnet') {
+            stamp(tint, 9, gain, x, ground, z - 1, 5.44, 6.1, floor)
+          } else if (power === 'spring') {
+            if (motion.airborne !== s.air || motion.landed) s.burst = time
+            s.air = motion.airborne
+            const u = (time - s.burst) / 0.41
+            if (u < 1)
+              stamp(
+                tint,
+                11,
+                gain * (1 - u),
+                x,
+                ground,
+                z,
+                0.43 + 3.5 * u,
+                0.43 + 3.5 * u,
+                floor,
+                0,
+                1,
+                u,
+              )
+          }
+          if (power === 'surge' || power === 'spring') {
+            for (let j = 0; j < (hero ? 12 : 4); j++) {
+              const u = (time * 2.54 + j * 0.618) % 1,
+                a = j * 2.4
+              const wind = power === 'surge'
+              stamp(
+                tint,
+                12,
+                gain * Math.sin(u * 3.14),
+                x + Math.sin(a) * (wind ? 0.57 : 0.3),
+                y + (wind ? 0.94 + 0.77 * Math.cos(a) : u * 0.92),
+                z + (wind ? u * 2.1 : Math.cos(a) * 0.25),
+                0.026,
+                wind ? 0.52 : 0.24,
+                wind ? floor : 0,
+              )
+            }
           }
         }
-      }
-      for (let i = 0; i < 2; i++) {
-        const side = i ? 1 : -1
-        foot.setFromMatrixPosition(rig.legs[i].shoe.matrixWorld).add(pos)
-        if (trail) stamp(trails[trail], trail, opacity, foot.x, foot.y, foot.z + 0.78, 0.17, 1.56, floor)
-        if (power === 'spring') {
-          stamp(tint, 8, gain, foot.x, foot.y + 0.076, foot.z, 0.62, 0.62, floor, 0, 1, i * 3)
-          stamp(tint, 7, gain, foot.x, foot.y + 0.26, foot.z, 0.25, 0.61, 0, 0, 1, i, side * 0.82)
-        }
-        if (power === 'surge') {
-          stamp(
-            tint,
-            6,
-            gain,
-            x + 0.31 * side,
-            y + 1.46 - motion.slide * 0.86,
-            z,
-            0.58,
-            0.74,
-            0,
-            0,
-            1.81,
-          )
-          stamp(
-            tint,
-            7,
-            gain,
-            x + 0.38 * side,
-            y + 1.51 - motion.slide * 0.86,
-            z + 0.9,
-            0.15,
-            2.27,
-            floor,
-            0,
-            1,
-            i,
-            side * 1.7,
-          )
-          stamp(tint, 7, gain, foot.x, foot.y, foot.z + 0.74, 0.13, 1.51, floor, 0, 1, i, side * 0.88)
+        if (power !== 'spring' && power !== 'surge') continue
+        for (let i = 0; i < 2; i++) {
+          const side = i ? 1 : -1
+          foot.setFromMatrixPosition(rig.legs[i].shoe.matrixWorld).add(pos)
+          if (power === 'spring') {
+            stamp(tint, 8, gain, foot.x, foot.y + 0.076, foot.z, 0.62, 0.62, floor, 0, 1, i * 3)
+            stamp(tint, 7, gain, foot.x, foot.y + 0.26, foot.z, 0.25, 0.61, 0, 0, 1, i, side * 0.82)
+          }
+          if (power === 'surge') {
+            stamp(
+              tint,
+              6,
+              gain,
+              x + 0.31 * side,
+              y + 1.46 - motion.slide * 0.86,
+              z,
+              0.58,
+              0.74,
+              0,
+              0,
+              1.81,
+            )
+            stamp(
+              tint,
+              7,
+              gain,
+              x + 0.38 * side,
+              y + 1.51 - motion.slide * 0.86,
+              z + 0.9,
+              0.15,
+              2.27,
+              floor,
+              0,
+              1,
+              i,
+              side * 1.7,
+            )
+            stamp(tint, 7, gain, foot.x, foot.y, foot.z + 0.74, 0.13, 1.51, floor, 0, 1, i, side * 0.88)
+          }
         }
       }
     },

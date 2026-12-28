@@ -151,8 +151,9 @@ function decorate(row, gen, track, first) {
   } else {
     for (let dt = -6; dt <= 3; dt += 3) item('coin', dt, token, pattern[token] === 'b' ? 0.56 : 1.02)
   }
-  if (first && !row.slot && (track.mode !== 'solo' || tick >= 310)) {
-    if (serial % 3 === 1)
+  const inChain = track.mode !== 'trial' && gen.powers % 4 !== 0
+  if ((first || inChain) && !row.slot && (track.mode !== 'solo' || tick >= 310)) {
+    if (first && serial % 3 === 1)
       for (let lane = 0; lane < 3; lane++) if (lane !== token) item('coin', -6, lane, 1)
     if (!gen.powers || serial >= gen.nextPower) {
       const kind = powers[gen.powers % 4]
@@ -162,7 +163,8 @@ function decorate(row, gen, track, first) {
         item(kind, -8, lane, 1.24)
       }
       gen.powers++
-      gen.nextPower = serial + 5
+      // Offer a chain of four, then leave a longer unpowered stretch.
+      gen.nextPower = serial + (track.mode === 'trial' ? 5 : gen.powers % 4 ? 1 : 8)
     }
   }
 }

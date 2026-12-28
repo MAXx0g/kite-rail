@@ -1,3 +1,4 @@
+import { deckTopY } from './train.js'
 import { distance } from './course.js'
 import { advanceSurface, landOnDeck } from './rules.js'
 import { clearance } from './motion.js'
@@ -14,6 +15,7 @@ const poseKeys = [
   'springJump',
   'roof',
   'roofLane',
+  'blockedTrain',
   'roofFall',
   'leftRoofAt',
 ]
@@ -109,7 +111,7 @@ export class Prediction {
         const prev = samples[i - 1]
         if (prev && from.roof > 0) {
           const vy = (from.roof - prev.players[j].roof) / (a.tick - prev.tick)
-          p.roof = Math.max(0, Math.min(2.4, from.roof + vy * (at - a.tick)))
+          p.roof = Math.max(0, Math.min(deckTopY, from.roof + vy * (at - a.tick)))
         }
       }
       p.out = newest.players[j].out

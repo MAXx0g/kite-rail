@@ -13,7 +13,8 @@ import {
 } from './audio.js'
 import { best, record, summary, modes, medal, clockTime, split, limits } from './records.js'
 import { sudden as isSudden } from './rules.js'
-import { DEATH, difficulties, levelOf } from './course.js'
+import { active, expires, powerKinds, durations } from './powers.js'
+import { DEATH, distance, difficulties, levelOf } from './course.js'
 import { character, runners, runnerId, SEAT_COLORS } from './roster.js'
 import { IntentBuffer, drag } from './input.js'
 import {
@@ -321,7 +322,7 @@ $('pauseBtn').onclick = () => settings()
 $('help').onclick = () =>
   sheet(
     'How to play',
-    '<p>Swipe sideways to dodge trains and trolleys. Swipe up to jump crates and gaps. Swipe down to dive or slide under a beam. Ride ramps to collect coins on the roof.</p><p>Each runner sees different obstacles. You can pass through ghosts. A red name means the patrol is close.</p><p>In Knockout, two hits within 8 seconds mean capture. After 80 seconds one hit is fatal. The last runner standing wins.</p><p>At the 35s vote, go left for jumps, right for slides or stay in the center to abstain.</p><p>Surge smashes obstacles for 5s. Spring Kicks and Magnet last 8s. A shield covers one hit.</p><p>Keyboard · Arrows or WASD and Space</p>',
+    '<p>Swipe sideways to dodge trains and trolleys. Swipe up to jump crates and gaps. Swipe down to dive or slide under a beam. Ride ramps to collect coins on the roof.</p><p>Each runner sees different obstacles. You can pass through ghosts. A red name means the patrol is close.</p><p>In Knockout, two hits within 8 seconds mean capture. After 80 seconds one hit is fatal. The last runner standing wins.</p><p>At the 35s vote, go left for jumps, right for slides or stay in the center to abstain.</p><p>Stack powers and refresh them with repeat pickups. Surge smashes obstacles for 5s. Spring Kicks and Magnet last 8s. Shield blocks one hit for up to 12s. Surge protects it.</p><p>Keyboard · Arrows or WASD and Space</p>',
     [['Got it', dismiss, 'primary']],
   )
 function measure() {
@@ -848,14 +849,14 @@ function start() {
   hornAt = -1
   const single = ['free', 'trial'].includes(client.game.track.mode)
   $('hud').classList.toggle('soloRace', single)
-  $('badges').hidden = single
+  $('badges').hidden = client.game.state.players.length < 2
   $('telemetry').hidden = !single
   const players = client.game.state.players
   $('badges').replaceChildren()
   for (const [i, p] of players.entries()) {
     const b = button('', () => focusPlayer(i), 'badge', $('badges'))
     b.style.setProperty('--seat', SEAT_COLORS[i])
-    b.innerHTML = '<span>' + p.id + '</span><small></small>'
+    b.innerHTML = '<em></em><span>' + p.id + '</span><small></small><b></b>'
     b.querySelector('small').textContent = playerName(p)
     b.title = playerName(p)
     b.disabled = true
@@ -886,11 +887,20 @@ function toast(msg, t, duration = 34, red = false) {
   call('toast', msg, red)
   toastUntil = t + duration
 }
-const powers = {
-  surge: ['Surge', '#ff9759', 100],
-  spring: ['Spring', '#70efff', 160],
-  magnet: ['Magnet', '#ffcf54', 160],
-  shield: ['Shield', '#9abcff', 0],
+const ringLabels = {
+  surge: ['Surge', '#ff9759'],
+  spring: ['Spring', '#70efff'],
+  magnet: ['Magnet', '#ffcf54'],
+  shield: ['Shield', '#9abcff'],
+}
+const rings = {}
+for (const kind of powerKinds) {
+  const ring = document.createElement('div')
+  const [title, color] = ringLabels[kind]
+  ring.style.setProperty('--aura', color)
+  ring.innerHTML = '<i></i><span>' + title + '</span>'
+  rings[kind] = ring
+  $('powerHud').append(ring)
 }
 function hideIf(id, value) {
   const el = $(id)
@@ -901,20 +911,47 @@ function updatePowers(p, tick) {
   if (coins > lastCoins && !opts.reduce) pop($('coinCount'))
   lastCoins = coins
   label('coinCount', coins)
-  const el = $('powerHud'),
-    power = powers[p.power]
-  hideIf('powerHud', !power || p.out)
-  if (el.hidden) return
-  const [title, color, duration] = power
-  const left = Math.max(0, p.powerUntil - tick)
-  const arc = (duration ? Math.min(1, left / duration) : 1) * 360 + 'deg'
-  if (el.style.getPropertyValue('--arc') !== arc) el.style.setProperty('--arc', arc)
-  if (el.style.getPropertyValue('--aura') !== color) el.style.setProperty('--aura', color)
-  const dial = el.firstElementChild,
-    caption = el.lastElementChild
-  const seconds = duration ? String(Math.ceil(left / 20)) : '1'
-  if (dial.dataset.time !== seconds) dial.dataset.time = seconds
-  if (caption.textContent !== title) caption.textContent = title
+  let any = false
+  for (const kind of powerKinds) {
+    const ring = rings[kind],
+      left = expires(p, kind) - tick
+    const hidden = p.out || !active(p, kind) || left <= 0
+    if (ring.hidden !== hidden) ring.hidden = hidden
+    if (hidden) continue
+    any = true
+    ring.style.setProperty('--arc', Math.min(1, left / durations[kind]) * 360 + 'deg')
+    ring.classList.toggle('expiring', left <= 30 && !opts.reduce)
+    const dial = ring.firstElementChild,
+      seconds = String(Math.ceil(left / 20))
+    if (dial.dataset.time !== seconds) dial.dataset.time = seconds
+  }
+  hideIf('powerHud', !any)
+}
+// Keep seat order in the DOM for spectator controls. Ties use seat order.
+function positionRow(players, i, el, old) {
+  const q = players[i]
+  let rank = 0
+  for (let j = 0; j < players.length; j++) {
+    const other = players[j]
+    if (
+      other.out !== q.out
+        ? q.out
+        : other.progress > q.progress || (other.progress === q.progress && j < i)
+    )
+      rank++
+  }
+  if (rank !== old.position || old.out !== q.out) {
+    el.style.setProperty('--place', rank)
+    el.firstElementChild.textContent = q.out ? 'OUT' : String(rank + 1)
+    if (old.position != null && !opts.reduce && !q.out)
+      el.animate(
+        [{ boxShadow: '0 0 12px var(--seat), inset 0 0 9px var(--seat)' }, { boxShadow: 'none' }],
+        { duration: 460 },
+      )
+    old.position = rank
+  }
+  const meters = Math.floor(distance(q.progress, client.game.tracks[i])) + 'm'
+  if (el.lastElementChild.textContent !== meters) el.lastElementChild.textContent = meters
 }
 let captureNoticeTimer
 function focusPlayer(n) {
@@ -987,7 +1024,7 @@ function hud(s, p, tick) {
   soundtrack(
     p.out || s.over || !$('overlay').hidden
       ? 'duck'
-      : warn || sudden || p.power === 'surge'
+      : warn || sudden || active(p, 'surge')
         ? 'chase'
         : 'run',
   )
@@ -1035,6 +1072,7 @@ function hud(s, p, tick) {
       }
     }
     const el = $('badges').children[i]
+    if (s.players.length > 1) positionRow(s.players, i, el, old)
     const canSwitch = watch !== roundSeat && !q.out && !s.over
     if (el.disabled === canSwitch) el.disabled = !canSwitch
     if (el.getAttribute('aria-current') !== String(watch === i))

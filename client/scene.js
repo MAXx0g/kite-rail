@@ -10,6 +10,7 @@ import { distance } from './course.js'
 import { sudden } from './rules.js'
 import { replayTick } from './records.js'
 import { obstacles } from './obstacles.js'
+import { active } from './powers.js'
 import { squad } from './squad.js'
 import { environment } from './atmosphere.js'
 import { effects } from './effects.js'
@@ -381,7 +382,7 @@ export function createScene(canvas, initial = 1) {
     if (p.out && captureAt < 0) {
       captureAt = now
       dustReleased = false
-      captureOfficer = Math.min(4.2, Math.max(1.4, officer))
+      captureOfficer = officer
       freeze = now + 200
       sound('whistle')
     }
@@ -398,7 +399,12 @@ export function createScene(canvas, initial = 1) {
     const busted = captureAt >= 0
     const outro = busted ? Math.max(0, (now - captureAt) * 0.001 - 0.2) : 0
     const grab = ease(outro, 0.7, 1.29)
-    const skid = busted ? ease(outro, 0.42, 0.7) * (1 - ease(outro, 0.78, 1.13)) : 0
+    const sinceImpact = (now - impactAt) * 0.001
+    const lunge =
+      !busted && p.until > tick ? ease(sinceImpact, 0, 0.27) * (1 - ease(sinceImpact, 0.32, 0.88)) : 0
+    const skid = busted
+      ? ease(outro, 0.42, 0.7) * (1 - ease(outro, 0.78, 1.13))
+      : lunge * ease(sinceImpact, 0.2, 0.39)
     const fallDust = busted && !dustReleased && outro >= 0.43
     if (fallDust) {
       dustReleased = true
@@ -513,27 +519,41 @@ export function createScene(canvas, initial = 1) {
       ? T.MathUtils.lerp(captureOfficer, -0.28, ease(outro, 0.05, 0.92))
       : cinematic
         ? -16 + 12 * cue.arrival + 5.43 * cue.pursuit
-        : T.MathUtils.damp(officer, danger || pursuit ? 1.43 : 6, 5, dt)
+        : T.MathUtils.damp(officer, danger || pursuit ? 1.43 - 0.69 * lunge : 6, 5 + 5 * lunge, dt)
     cop.root.visible = cinematic ? cue.time > 0.43 : officer < 4.65
     chase.reach = cinematic ? cue.look : 0
     chase.grab = grab
+    chase.skid = skid
+    chase.pace = motion.pace
+    const side = cinematic
+      ? -0.81 + 0.13 * Math.max(0, -officer)
+      : busted
+        ? -0.59
+        : x < -0.6
+          ? 0.81
+          : -0.81
+    const aim = x + side
+    if (reset || cinematic) {
+      chase.x = aim
+      chase.bank = 0
+    }
+    chase.x = T.MathUtils.damp(chase.x, aim, busted ? 10 : 8, dt)
+    chase.bank = T.MathUtils.damp(
+      chase.bank,
+      T.MathUtils.clamp((chase.x - aim) * 0.32, -0.34, 0.34) * (1 - grab),
+      13,
+      dt,
+    )
     if (cop.root.visible) {
       cop.root.rotation.y = cinematic ? Math.PI * (1 - cue.pursuit) : 0
-      const side = cinematic
-        ? -0.81 + 0.13 * Math.max(0, -officer)
-        : busted
-          ? -0.59
-          : x < -0.6
-            ? 0.81
-            : -0.81
-      cop.root.position.set(x + side, 0.08 + motion.roof, officer)
+      cop.root.position.set(chase.x, motion.roof, officer)
       if (busted) {
         targetLight.setFromMatrixPosition(actor.neck.matrixWorld).add(hero.root.position)
         chase.collar = collar.copy(targetLight).sub(cop.root.position)
         chase.grabSide = 1
       }
-      const patrolPhase = busted ? Math.min(outro, 0.88) * 14 : phase * 0.53
-      cop.pose(patrolPhase, Math.sin(patrolPhase) * 0.15 * (1 - grab), 0, 0, chase, quality)
+      const patrolPhase = stridePhase(t, d + pre - officer)
+      cop.pose(patrolPhase, chase.bank, 0, 0, chase, quality)
       if (!cinematic) actor.joinPatrol(hero.root.position)
     }
     beam(cop, targetLight, grab)
@@ -572,7 +592,7 @@ export function createScene(canvas, initial = 1) {
       now * 0.001,
       quality,
       Math.max(slide, skid, graze),
-      p.tokens > tokens || newCoin || (shattered && p.power === 'surge'),
+      p.tokens > tokens || newCoin || (shattered && active(p, 'surge')),
       motion.landed || kick || fallDust,
       reset,
       motion,
@@ -670,15 +690,17 @@ export function createScene(canvas, initial = 1) {
     } else if (camera.view?.enabled) camera.clearViewOffset()
     if (busted) {
       const zoom = ease(outro, 0.08, 1.24)
-      const azimuth = zoom * (reduce ? 0.34 : 1.32) * (x > 1 ? -1 : 1)
-      const radius = T.MathUtils.lerp(5.62, 3.34, zoom)
+      // Frame the whole arrest, including the planted feet, on narrow phones.
+      const portrait = 1 - ease(camera.aspect, 0.43, 0.83)
+      const azimuth = zoom * (reduce ? 0.34 : x > 1 ? 0.41 : 1.04)
+      const radius = T.MathUtils.lerp(5.62, 3.34 + 0.7 * portrait, zoom)
       camera.position.set(
-        x + radius * Math.sin(azimuth),
+        x - 0.25 * zoom + radius * Math.sin(azimuth),
         motion.roof + T.MathUtils.lerp(3.44, 1.67, zoom),
-        -0.4 * zoom + radius * Math.cos(azimuth),
+        -0.51 * zoom + radius * Math.cos(azimuth),
       )
-      camera.lookAt(x - 0.19 * zoom, motion.roof + T.MathUtils.lerp(2.12, 0.64, zoom), -0.34 * zoom)
-      camera.fov = T.MathUtils.lerp(camera.fov, 51, zoom)
+      camera.lookAt(x - 0.25 * zoom, motion.roof + T.MathUtils.lerp(2.12, 0.71, zoom), -0.51 * zoom)
+      camera.fov = T.MathUtils.lerp(camera.fov, 51 + 19 * portrait, zoom)
     }
     camera.updateProjectionMatrix()
     if (cinematic || reset) party.draw(camera, leave)
