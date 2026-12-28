@@ -91,6 +91,7 @@ export function finish(renderer) {
     uniforms.pixel.value.set(1 / w, 1 / h)
     frame.setSize(w, h)
     renderer.info.reset()
+    scene.userData.clouds(renderer, view, level, w, h)
     renderer.setRenderTarget(frame)
     renderer.render(scene, view)
     const scale = level === 2 ? 0.5 : 0.375

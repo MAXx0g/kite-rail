@@ -11,6 +11,9 @@ export function clearance(p, tick) {
   return Math.max(0, (p.jumpBase || 0) - (p.roof || 0) + (p.springJump ? 14.4 : 7.28) * a * (1 - a))
 }
 export function canJump(p, tick) {
+  // Roof gravity keeps the feet above the ground for several ticks after
+  // losing support. Only the first 90 ms of that drop count as grounded.
+  if (p.roof > 0 && p.roofFall > 0 && tick - p.leftRoofAt > 1.8) return false
   return tick - p.jump >= flightTicks(p) && clearance(p, tick) === 0
 }
 // Wire summary for observers. Tick stamps let the renderer sample the

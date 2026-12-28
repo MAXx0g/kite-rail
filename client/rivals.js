@@ -101,7 +101,7 @@ export function rivals(scene, canvas) {
     return slot
   })
   function drop(s) {
-    s.tag.hidden = true
+    if (!s.tag.hidden) s.tag.hidden = true
     if (s.rig) s.rig.root.visible = false
   }
   function hide() {
@@ -166,15 +166,21 @@ export function rivals(scene, canvas) {
         s.half = Math.min(53, Math.max(34, tag.textContent.length * 3.8 + 6))
         tag.style.setProperty('--seat', SEAT_COLORS[i])
       }
+      const prediction = game?.prediction
+      const sample = prediction?.ghosts[i]
+      const pose = sample?.lane != null && i !== game.localIndex ? sample : p
+      const time = pose === p ? tick : prediction.ghostTick
       const stride =
-        (game && p.progress != null && tick > 0
+        (pose !== p
+          ? stridePhase(time, distance(pose.progress, game.track))
+          : game && p.progress != null && tick > 0
           ? stridePhase(
               tick,
               distance(p.progress + Math.max(0, tick - game.state.tick) * (p.rate || 1), game.track),
             )
           : phase) +
         i * 1.73
-      const m = s.motion.update(p, tick, dt, stride, fresh)
+      const m = s.motion.update(pose, time, dt, stride, fresh)
       m.pace = pace
       m.dt = dt
       m.resetPose = fresh
@@ -211,15 +217,21 @@ export function rivals(scene, canvas) {
       }
       s.tx = tx
       s.ty = ty
-      tag.classList.toggle('pursuit', p.until > Math.max(0, tick))
-      tag.style.transform =
-        'translate3d(' + Math.round(tx) + 'px,' + Math.round(ty) + 'px,0) translate(-50%,-100%)'
+      const pursuit = p.until > Math.max(0, tick)
+      if (s.pursuit !== pursuit) tag.classList.toggle('pursuit', s.pursuit = pursuit)
+      const x = Math.round(tx), y = Math.round(ty)
+      if (s.x !== x || s.y !== y) {
+        s.x = x
+        s.y = y
+        tag.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0) translate(-50%,-100%)'
+      }
     }
     for (const draw of batches.values()) {
       draw.visible = draw.count > 0
       if (draw.visible) draw.instanceMatrix.needsUpdate = draw.instanceColor.needsUpdate = true
     }
-    layer.style.opacity = fade * (level === 'Subtle' ? 0.54 : 0.88)
+    const opacity = String(fade * (level === 'Subtle' ? 0.54 : 0.88))
+    if (layer.style.opacity !== opacity) layer.style.opacity = opacity
   }
   return { update, hide }
 }

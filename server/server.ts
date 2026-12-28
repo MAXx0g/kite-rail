@@ -164,7 +164,10 @@ function snapshot(r: Room, full = false) {
   return {
     type: 'state',
     matchSeed,
-    state: { ...state, players: state.players.map((p) => ({ ...p, ...livePose(p, state.tick) })) },
+    state: {
+      ...state,
+      players: state.players.map((p) => ({ ...p, lastAckSeq: p.seq, ...livePose(p, state.tick) })),
+    },
     track: full ? r.game!.track : undefined,
     start: r.start,
     now: Date.now(),
@@ -372,7 +375,9 @@ function accept(ws: Peer) {
         m.seq > p.seq + 64
       )
         return
-      if (!Number.isInteger(m.estTick) || Math.abs(t - m.estTick) > 8) return
+      // Up to 250 ms each way plus one broadcast interval. Never roll
+      // back contacts or awards, even for a delayed but valid command.
+      if (!Number.isInteger(m.estTick) || t - m.estTick > 12 || m.estTick - t > 8) return
       if (t === seat.last) {
         if (seat.queued.length < 3) seat.queued.push({ seq: m.seq, dir: m.dir })
         return

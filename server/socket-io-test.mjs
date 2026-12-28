@@ -52,6 +52,8 @@ try {
   for (const { state } of poses) {
     assert.deepEqual(state.players, poses[0].state.players)
     assert.equal(state.players[2].animState, 'jump')
+    assert.equal(state.players[2].lastAckSeq, 1)
+    assert.ok(state.players.every((p) => p.lastAckSeq === p.seq))
     assert.equal(state.players[0].lane, 0)
     assert.ok(state.players.every((p) => p.alive && p.runnerId && p.warnTimer === 0))
   }

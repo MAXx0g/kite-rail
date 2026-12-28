@@ -15,7 +15,7 @@ import { best, record, summary, modes, medal, clockTime, split, limits } from '.
 import { sudden as isSudden } from './rules.js'
 import { DEATH, difficulties, levelOf } from './course.js'
 import { character, runners, runnerId, SEAT_COLORS } from './roster.js'
-import { IntentBuffer, direction } from './input.js'
+import { IntentBuffer, drag } from './input.js'
 import {
   $,
   ordinal,
@@ -881,6 +881,10 @@ const powers = {
   magnet: ['Magnet', '#ff9aff', 160],
   shield: ['Shield', '#ffce53', 0],
 }
+function hideIf(id, value) {
+  const el = $(id)
+  if (el.hidden !== value) el.hidden = value
+}
 function updatePowers(p, tick) {
   const coins = p.coins || 0
   if (coins > lastCoins && !opts.reduce) pop($('coinCount'))
@@ -888,12 +892,13 @@ function updatePowers(p, tick) {
   label('coinCount', coins)
   const el = $('powerHud'),
     power = powers[p.power]
-  el.hidden = !power || p.out
+  hideIf('powerHud', !power || p.out)
   if (el.hidden) return
   const [title, color, duration] = power
   const left = Math.max(0, p.powerUntil - tick)
-  el.style.setProperty('--arc', (duration ? Math.min(1, left / duration) : 1) * 360 + 'deg')
-  el.style.setProperty('--aura', color)
+  const arc = (duration ? Math.min(1, left / duration) : 1) * 360 + 'deg'
+  if (el.style.getPropertyValue('--arc') !== arc) el.style.setProperty('--arc', arc)
+  if (el.style.getPropertyValue('--aura') !== color) el.style.setProperty('--aura', color)
   const dial = el.firstElementChild,
     caption = el.lastElementChild
   const seconds = duration ? String(Math.ceil(left / 20)) : '1'
@@ -975,12 +980,13 @@ function hud(s, p, tick) {
         ? 'chase'
         : 'run',
   )
-  $('patrol').hidden = p.out || s.over || (!warn && !sudden)
+  hideIf('patrol', p.out || s.over || (!warn && !sudden))
   if (!$('patrol').hidden) {
     label('danger', sudden ? 'Sudden death' : 'Patrol close')
     label('seconds', sudden ? '1 HIT' : pad(Math.ceil((p.until - t) / 20)) + 's')
-    $('patrol').querySelector('i').style.transform =
-      'scaleX(' + (sudden ? 1 : Math.min(1, Math.max(0, (p.until - tick) / 160))) + ')'
+    const bar = $('patrol').querySelector('i')
+    const scale = 'scaleX(' + (sudden ? 1 : Math.min(1, Math.max(0, (p.until - tick) / 160))) + ')'
+    if (bar.style.transform !== scale) bar.style.transform = scale
   }
   if (!s.over && !p.out)
     mix(Math.max(0, Math.min(1, tick / 2000)), warn || sudden, sudden, world.proximity)
@@ -1022,7 +1028,7 @@ function hud(s, p, tick) {
     if (el.disabled === canSwitch) el.disabled = !canSwitch
     if (el.getAttribute('aria-current') !== String(watch === i))
       el.setAttribute('aria-current', String(watch === i))
-    if (old.warn !== danger || old.out !== q.out || t < 0) {
+    if (old.warn !== danger || old.out !== q.out || prevTick === -61) {
       el.className = 'badge' + (q.out ? ' out' : danger ? ' warn' : '')
       el.dataset.rank = q.rank ? ordinal(q.rank) : ''
       el.setAttribute(
@@ -1117,7 +1123,7 @@ function hud(s, p, tick) {
   } else label('free', kind === 'solo' ? 'Practice' : pad(free) + ' FREE')
   label('tokens', p.tokens)
   updatePowers(p, tick)
-  $('hints').hidden = !first || me.out || t < 0
+  hideIf('hints', !first || me.out || t < 0)
   prevTick = t
   previousFree = free
 }
@@ -1247,19 +1253,20 @@ function finish(s) {
 function consumeInput(state, tick, now) {
   if (!buffer.queue.length) return
   const me = state.players[roundSeat]
-  const d = client.lost ? '' : buffer.fire(me, client.mode === 'room' ? tick : state.tick, now)
+  const d = client.lost ? '' : buffer.fire(me, tick, now, true)
   if (d && !state.over) {
-    client.input(d)
+    client.input(d, now)
     sound(d)
     if (d === 'left' || d === 'right') vibrate('dodge')
-    if (first && ++clicks === 2) {
+    if (first && ++clicks === 2) requestAnimationFrame(() => {
+      if (mode !== 'game' || clicks < 2) return
       save('kr.trained', 'yes')
       $('hints').style.opacity = 0
       setTimeout(() => {
         first = false
         $('hints').hidden = true
       }, 250)
-    }
+    })
   }
 }
 function run(now) {
@@ -1272,7 +1279,7 @@ function run(now) {
     fallAt ||= now
     if (!state.over && now - fallAt >= 2200) nextWatch()
   }
-  $('captureTitle').hidden = !fallAt || now - fallAt < 550
+  hideIf('captureTitle', !fallAt || now - fallAt < 550)
   $('hud').classList.toggle('captured', !!fallAt)
   const p = state.players[watch]
   if ((tick < 0 || prevTick < 0) && !client.game.quickStart) {
@@ -1338,17 +1345,21 @@ function intent(d) {
   // Send valid swipes immediately, before the next render or referee tick.
   consumeInput(client.game.state, tick, now)
 }
-function swipe(e, release = false) {
+function swipe(e) {
   if (!touch || touch.id !== e.pointerId) return
-  const d = direction(e.clientX - touch.x, e.clientY - touch.y, release)
+  const x = touch.x, y = touch.y
+  const d = drag(touch, e.clientX, e.clientY)
   if (!d) return
   if (touch.stage) {
     if (d === 'left' || d === 'right') choose(d === 'left' ? 1 : -1)
-  } else {
-    intent(d)
+    touch = null
+    return
+  }
+  intent(d)
+  if (!opts.reduce) requestAnimationFrame(() => {
     const circle = $('ripple')
-    circle.style.left = touch.x + 'px'
-    circle.style.top = touch.y + 'px'
+    circle.style.left = x + 'px'
+    circle.style.top = y + 'px'
     circle.animate(
       [
         { opacity: 0.68, transform: 'scale(.25)' },
@@ -1356,8 +1367,7 @@ function swipe(e, release = false) {
       ],
       180,
     )
-  }
-  touch = null
+  })
 }
 document.addEventListener('pointerdown', (e) => {
   unlock()
@@ -1366,9 +1376,8 @@ document.addEventListener('pointerdown', (e) => {
   if (mode === 'game' || mode === 'home')
     touch = { x: e.clientX, y: e.clientY, id: e.pointerId, stage: mode === 'home' }
 })
-document.addEventListener('pointermove', (e) => swipe(e))
+document.addEventListener('pointermove', swipe, { passive: true })
 document.addEventListener('pointerup', (e) => {
-  swipe(e, true)
   if (touch?.id === e.pointerId) touch = null
   unlock()
 })

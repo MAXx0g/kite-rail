@@ -149,23 +149,62 @@ export function atmosphere(scene, normal) {
     midCity: { value: cityBand(false) },
     farCity: { value: cityBand(true) },
   }
+  const dome = new T.SphereGeometry(285, 36, 20)
+  const vertex = 'varying vec3 ray;void main(){ray=position;gl_Position=projectionMatrix*viewMatrix*vec4(position+cameraPosition,1.);}'
+  // Cache only the expensive twelve-step volume. Reproject the last bank
+  // with world-space direction, keeping sun, city and shafts full-res.
+  const bank = new T.WebGLRenderTarget(1, 1, { depthBuffer: false })
+  const projection = new T.Matrix4()
+  const volume = new T.Mesh(dome, new T.ShaderMaterial({
+    uniforms, side: T.BackSide, depthTest: false, depthWrite: false,
+    vertexShader: vertex,
+    fragmentShader: panorama + `
+      varying vec3 ray;
+      void main(){
+        vec3 d=normalize(ray);
+        gl_FragColor=cloudBank(d,clamp(dot(d,sunDir),-1.,1.),length(d-sunDir));
+      }`,
+  }))
+  volume.frustumCulled = false
+  const cached = { value: false }
+  let reuse = false
+  scene.userData.clouds = (renderer, view, level, width, height) => {
+    const w = Math.max(1, Math.round(width / 2)), h = Math.max(1, Math.round(height / 2))
+    if (level !== 2 || (reuse && bank.width === w && bank.height === h)) {
+      reuse = false
+      return
+    }
+    bank.setSize(w, h)
+    view.updateMatrixWorld()
+    projection.multiplyMatrices(view.projectionMatrix, view.matrixWorldInverse)
+    renderer.setRenderTarget(bank)
+    renderer.render(volume, view)
+    cached.value = reuse = true
+  }
   const sky = new T.Mesh(
-    new T.SphereGeometry(285, 36, 20),
+    dome,
     new T.ShaderMaterial({
-      uniforms,
+      uniforms: { ...uniforms, cached, bank: { value: bank.texture }, bankProjection: { value: projection } },
       side: T.BackSide,
       depthWrite: false,
-      vertexShader: `varying vec3 ray;void main(){ray=position;gl_Position=projectionMatrix*viewMatrix*vec4(position+cameraPosition,1.);}`,
+      vertexShader: vertex,
       fragmentShader:
         panorama +
         `
+    uniform bool cached;
+    uniform sampler2D bank;
+    uniform mat4 bankProjection;
     varying vec3 ray;
     void main(){
       vec3 d=normalize(ray);
       float r=length(d-sunDir);
       vec3 c=dusk(d);
       float skyHeight=max(.012,d.y);
-      vec4 clouds=cloudBank(d,clamp(dot(d,sunDir),-1.,1.),r);
+      vec4 clouds;
+      if(detail>1.5 && cached){
+        vec4 q=bankProjection*vec4(d,0.);
+        clouds=texture2D(bank,.5+.5*q.xy/max(.001,q.w));
+      }else clouds=cloudBank(d,clamp(dot(d,sunDir),-1.,1.),r);
       c=c*(1.-clouds.a)+clouds.rgb;
       float a=atan(d.y-sunDir.y,d.x-sunDir.x);
       float shafts=(noise(vec2(a*9.,time*.008))+.36*noise(vec2(a*27.,time*.009)))*exp(-4.2*r);

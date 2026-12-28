@@ -2,7 +2,8 @@ import { VERSION, applyVote, distance, validate, routes, syncRoutes } from './co
 import { cleanGear, cleanName } from './profile.js'
 import { best } from './records.js'
 import { dressLocal } from './roster.js'
-import { match, step, move, advanceLane } from './rules.js'
+import { match, step, move } from './rules.js'
+import { Prediction } from './prediction.js'
 import { io } from './vendor/socket.io.esm.min.js'
 
 export class Local {
@@ -134,11 +135,21 @@ export class Online {
           return
         }
         const fresh = m.track && (!this.game || this.round !== m.start)
+        if (!fresh && m.state.tick < this.game.state.tick) return
+        const now = performance.now()
+        const reset = fresh || !!m.track || m.state.tick - this.game.state.tick >= 24
         if (fresh) {
           this.round = m.start
           this.seq = 0
           this.pending.length = 0
-          this.start = performance.now() + m.start - m.now
+        }
+        if (reset) {
+          this.start = now + m.start - m.now
+          this.prediction = new Prediction(m.state, this.index, this.start)
+        } else {
+          // Filter one-way jitter. Never retime a jump to match a late packet.
+          const drift = now - this.start - (m.now - m.start)
+          this.start += Math.max(-2, Math.min(2, drift * 0.04))
         }
         // A reconnect inside the same round keeps the existing rig and
         // camera origin. Only the authoritative pose and cursors change.
@@ -149,7 +160,15 @@ export class Online {
         syncRoutes(tracks, s.players)
         if (s.winner && (fresh || !this.game.state.winner))
           for (const route of tracks) applyVote(route, s.winner)
+        const ack = p.lastAckSeq ?? p.seq
+        this.seq = Math.max(this.seq, ack)
+        // Include the referee's three-tick burst queue in the expiry window.
+        while (this.pending.length && (reset || p.out || s.over ||
+          this.pending[0].seq <= ack || s.tick - this.pending[0].estTick > 15))
+          this.pending.shift()
+        this.prediction.receive(s, !reset && this.game.state.players[this.index])
         this.game = {
+          prediction: this.prediction,
           localIndex: this.index,
           matchSeed: m.matchSeed,
           track,
@@ -157,19 +176,6 @@ export class Online {
           state: s,
           quickStart: !fresh && this.game?.quickStart,
         }
-        this.seq = Math.max(this.seq, p.seq)
-        // The referee accepts inputs up to eight ticks late and queues
-        // at most three more ticks. A dropped command must age out even
-        // when the user never sends another input to advance the ack.
-        while (
-          this.pending.length &&
-          (p.out || s.over || this.pending[0].seq <= p.seq || s.tick - this.pending[0].estTick > 11)
-        )
-          this.pending.shift()
-        if (!this.pending.length && this.seq - p.seq >= 60) this.seq = p.seq
-        for (const a of this.pending) move(p, a.dir, Math.max(a.estTick, s.tick))
-        const drift = performance.now() - this.start - 50 * s.tick
-        this.start += Math.abs(drift) > 250 ? drift : drift * 0.08
         if (fresh) this.notify({ type: 'start' })
         return
       }
@@ -207,16 +213,17 @@ export class Online {
     }
   }
   frame(now) {
-    const s = this.game.state,
-      t = Math.min(s.tick + 4, (now - this.start) / 50)
-    advanceLane(s.players[this.index], Math.floor(t))
-    return t
+    return this.prediction.frame(this.game, now, this.start)
   }
-  input(dir) {
+  input(dir, now = performance.now()) {
     const s = this.game.state,
       p = s.players[this.index]
-    if (p.out || s.tick < 0 || this.lost || this.pending.length >= 12) return
-    const a = { type: 'input', dir, seq: ++this.seq, estTick: Math.floor(this.frame(performance.now())) }
+    if (p.out || s.over || s.tick < 0 || this.lost || this.pending.length >= 12) return
+    const estTick = Math.floor(this.frame(now))
+    const a = {
+      type: 'input', dir, seq: ++this.seq, timestamp: now, estTick,
+      tickSeq: this.prediction.physics.seq, tickTime: this.prediction.physics.timestamp,
+    }
     this.pending.push(a)
     move(p, dir, a.estTick)
     this.send(a)

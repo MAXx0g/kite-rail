@@ -39,13 +39,13 @@ export function createScene(canvas, initial = 1) {
   sun.shadow.normalBias = 0.018
   sun.shadow.bias = -0.00032
   const siren = new T.PointLight(0xff0022, 0, 8, 2)
-  scene.add(siren, sun, new T.HemisphereLight(0xc8dbff, 0x967aab, 1.42))
+  scene.add(siren, sun, sun.target, new T.HemisphereLight(0xc8dbff, 0x967aab, 1.42))
   const m = materials(),
     world = bridge(scene, m),
     hazards = obstacles(scene, m)
-  const hero = wardrobe(),
+  const cop = runner(true),
+    hero = wardrobe(cop),
     pack = rivals(scene, canvas),
-    cop = runner(true),
     motion = new Motion()
   hero.select()
   scene.add(hero.root, cop.root)
@@ -148,15 +148,42 @@ export function createScene(canvas, initial = 1) {
     tokens = 0,
     freeze = 0,
     impactAt = -1000
+  const mobile = navigator.maxTouchPoints > 0 || matchMedia('(pointer: coarse)').matches
   let ratio = 1,
+    meanMs = 0,
+    recoveryStart = 0,
     budgetStart = 0,
     samples = 0
   function resize() {
     camera.aspect = innerWidth / innerHeight
-    ratio = Math.min(devicePixelRatio, [1.1, 1.35, 2][quality])
+    ratio = Math.min(devicePixelRatio, [1.1, 1.35, mobile ? 1.5 : 2][quality])
     renderer.setPixelRatio(ratio)
-    budgetStart = samples = 0
+    meanMs = budgetStart = recoveryStart = samples = 0
     renderer.setSize(innerWidth, innerHeight, false)
+  }
+  function scaleUltra(now, elapsed) {
+    if (elapsed <= 0 || elapsed > 250) {
+      meanMs = recoveryStart = budgetStart = 0
+      return
+    }
+    meanMs = meanMs ? meanMs + (elapsed - meanMs) * 0.08 : elapsed
+    // Small, infrequent steps avoid reallocating the HDR targets each frame.
+    const ceiling = Math.min(1.45, devicePixelRatio)
+    const floor = Math.min(1, ceiling)
+    const slow = meanMs > 19
+    const fast = meanMs < 17.2
+    budgetStart = slow ? budgetStart || now : 0
+    recoveryStart = fast ? recoveryStart || now : 0
+    let next = ratio
+    if (slow && ratio > floor && now - budgetStart >= 1500)
+      next = Math.max(floor, Math.min(ceiling, Math.round((ratio - 0.1) * 20) / 20))
+    if (fast && ratio < ceiling && now - recoveryStart >= 4000)
+      next = Math.min(ceiling, Math.round((ratio + 0.05) * 20) / 20)
+    if (next !== ratio) {
+      ratio = next
+      renderer.setPixelRatio(ratio)
+      recoveryStart = budgetStart = meanMs = 0
+    }
   }
   function setQuality(level) {
     if (level === quality) return
@@ -168,6 +195,9 @@ export function createScene(canvas, initial = 1) {
     renderer.shadowMap.enabled = sun.castShadow = level !== 0
     const size = level === 2 ? 1024 : 512
     sun.shadow.mapSize.set(size, size)
+    const radius = mobile && level === 2 ? 7 : 10
+    Object.assign(sun.shadow.camera, { left: -radius, right: radius, top: radius, bottom: -radius })
+    sun.shadow.camera.updateProjectionMatrix()
     resize()
     display.prepare(scene, camera)
   }
@@ -239,6 +269,8 @@ export function createScene(canvas, initial = 1) {
     if (ghost) ghost.root.visible = false
     const model = hero.select(id, gear)
     hero.root.position.set(LANE_CENTERS[1], GROUND_Y, 0)
+    sun.target.position.set(0, 0, 0)
+    sun.position.set(-6.8, 7.7, -25)
     const age = (now - switched) * 0.001
     idle.emote = age >= 0 && age < 0.8 ? Math.sin((age * Math.PI) / 0.8) : 0
     hero.root.rotation.y = preview
@@ -303,7 +335,7 @@ export function createScene(canvas, initial = 1) {
     const newRace = lastTrack !== game.track
     const reset = newRace || lastId !== p.id
     if (reset) {
-      budgetStart = samples = 0
+      meanMs = recoveryStart = budgetStart = samples = 0
       lastId = p.id
       lastTrack = game.track
       tokens = p.tokens
@@ -360,6 +392,7 @@ export function createScene(canvas, initial = 1) {
     // The presets are pixel-ratio ceilings. Reduce only on sustained pressure,
     // never during a hit, tab suspension or initial warm-up.
     const minRatio = quality === 0 ? 0.8 : 0.9
+    if (mobile && quality === 2 && tick > 0 && !busted) scaleUltra(now, now - last)
     if (quality !== 2 && ratio > minRatio && tick > 20) {
       if (!budgetStart || now - last > 200) {
         budgetStart = now
@@ -380,7 +413,9 @@ export function createScene(canvas, initial = 1) {
     const trial = game.track.mode === 'trial',
       state = game.state
     const t = Math.max(0, tick),
-      progress = trial
+      progress = game.prediction && seat === game.localIndex && !busted
+        ? game.prediction.progress
+        : trial
         ? state.progress +
           Math.max(0, tick - state.tick) * (tick < state.slowUntil ? 0.64 : 1 + state.flow)
         : state.tick < 0 || p.progress == null
@@ -421,6 +456,10 @@ export function createScene(canvas, initial = 1) {
     height = motion.height + motion.hop + (cinematic ? cue.hop * 0.21 : 0)
     const air = motion.jump
     hero.root.position.set(x, GROUND_Y + height + motion.roof, 0)
+    if (mobile && quality === 2) {
+      sun.target.position.set(x, motion.roof, 0)
+      sun.position.set(x - 6.8, motion.roof + 7.7, -25)
+    }
     const actor = hero.select(p.runnerId, p.gear)
     actor.pose(phase, motion.bank, air, slide, motion, cinematic && cue.run === 0 ? 2 : quality)
     const newCoin = p.coins > coins
@@ -478,6 +517,7 @@ export function createScene(canvas, initial = 1) {
       }
       const patrolPhase = busted ? Math.min(outro, 0.88) * 14 : phase * 0.53
       cop.pose(patrolPhase, Math.sin(patrolPhase) * 0.15 * (1 - grab), 0, 0, chase, quality)
+      if (!cinematic) actor.joinPatrol(hero.root.position)
     }
     beam(cop, targetLight, grab)
     const flash = !reduce && Math.sin(tick * 0.65) > 0
@@ -542,14 +582,18 @@ export function createScene(canvas, initial = 1) {
     tilt = T.MathUtils.damp(tilt, Math.max(-0.043, Math.min(0.043, -velocity * 0.004)), 10, dt)
     const age = (now - impactAt) / 1000,
       shake = reduce ? 0 : (age < 0.68 ? Math.exp(-age * 9) : 0) + 0.28 * graze
-    if (impact) impact.style.opacity = age < 0.68 ? (reduce ? 0.32 : 1) * Math.exp(-age * 9) : 0
+    if (impact && (age < 0.68 || impact.style.opacity !== '0'))
+      impact.style.opacity = age < 0.68 ? (reduce ? 0.32 : 1) * Math.exp(-age * 9) : 0
     const speed = Math.min(1, t / 2000)
 
     const blurGain =
       tick < 0 || reduce || !blur || !quality || busted
         ? 0
         : Math.max(T.MathUtils.smoothstep(rate, 23, 39), sudden(game.track, t) ? 0.62 : 0)
-    if (speedLines) speedLines.style.opacity = blurGain * 0.3
+    if (speedLines) {
+      const opacity = (blurGain * 0.3).toFixed(3)
+      if (+speedLines.style.opacity !== +opacity) speedLines.style.opacity = opacity
+    }
     camera.position.set(
       camX + 0.132 * shake * Math.sin(age * 157),
       3.44 +

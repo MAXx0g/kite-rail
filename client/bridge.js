@@ -271,6 +271,14 @@ export function bridge(scene, m) {
   const dust = new T.Points(particles, drift)
   dust.frustumCulled = false
   scene.add(dust)
+  // Freeze local transforms only. Parent scroll, per-instance buffers,
+  // uniforms, lights and the animated cloth keep updating normally.
+  scene.traverse((object) => {
+    if ((object.isMesh || object.isPoints) && object !== cloth) {
+      object.updateMatrix()
+      object.matrixAutoUpdate = false
+    }
+  })
   return (d, t, quality, night = 0, narrow = false) => {
     g.position.z = d % 12
     cloth.position.y = 0.07 * Math.sin(t * 4)

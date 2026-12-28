@@ -14,7 +14,7 @@ function scenery(scene, batch) {
     const color = new T.Color(tint)
     build((...matrix) => records.push({ matrix, color, motion, fog }))
   }
-  function finish() {
+  function finish(deckMap, stainMap) {
     // 0 fixed, 1 repeating spans, 2 aerials, 3 bank, 4 and 5 traffic.
     records.sort((a, b) => a.motion - b.motion)
     const attr = new T.InstancedBufferAttribute(new Float32Array(records.length * 2), 2)
@@ -22,8 +22,12 @@ function scenery(scene, batch) {
     box.setAttribute('motionFog', attr)
     const mat = new T.ShaderMaterial({
       fog: true,
-      uniforms: { ...T.UniformsUtils.clone(T.UniformsLib.fog), offsets: { value: offsets } },
+      uniforms: {
+        ...T.UniformsUtils.clone(T.UniformsLib.fog), offsets: { value: offsets },
+        deckMap: {value: deckMap}, stainMap: {value: stainMap},
+      },
       vertexShader: `
+        varying vec2 tex;
         attribute vec2 motionFog;
         uniform float offsets[6];
         varying vec3 tint;
@@ -33,23 +37,28 @@ function scenery(scene, batch) {
           world.z+=offsets[int(motionFog.x)];
           vec4 p=modelViewMatrix*world;
           haze=vec3(-p.z, world.y, motionFog.y);
+          tex=uv;
           tint=instanceColor;
           gl_Position=projectionMatrix*p;
         }`,
       fragmentShader: `
         varying vec3 tint;
         varying vec3 haze;
+        varying vec2 tex;
+        uniform sampler2D deckMap, stainMap;
         uniform vec3 fogColor;
         uniform float fogDensity;
         void main(){
           gl_FragColor=vec4(tint,1.);
+          if(haze.z>3.5) gl_FragColor.rgb*=texture2D(stainMap,tex).rgb;
+          else if(haze.z>2.5) gl_FragColor.rgb*=texture2D(deckMap,tex).rgb;
           if(haze.z>-.5){
             #include <tonemapping_fragment>
           }
           #include <colorspace_fragment>
           if(haze.z>.5){
             float density=fogDensity;
-            if(haze.z<1.5) density*=.49+.24*exp(-max(haze.y+7.,0.)*.105);
+            if(haze.z<1.5 || haze.z>2.5) density*=.49+.24*exp(-max(haze.y+7.,0.)*.105);
             float thickness=density*haze.x;
             gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,1.-exp(-thickness*thickness));
           }
@@ -112,10 +121,12 @@ export function riverfront(scene, g, m, batch, glow) {
   const { group, finish } = scenery(scene, batch)
   const dry = 0x252033,
     lights = 0xffcb78
-  const terrace = mist(new T.MeshBasicMaterial({ map: m.deck.map, color: 0xba9292 }))
+  // The unlit bank, foundations and pier stains share the scenery stream.
+  // Fog codes 3 and 4 preserve the two original textured surfaces.
+
   const bank = new T.Group()
   scene.add(bank)
-  batch(bank, terrace, (add) => {
+  group(3, 0xba9292, 3, (add) => {
     for (let s of [-1, 1]) {
       for (let j = 0; j < 10; j++) add(s * (50 + j * 0.85), -7 + j * 0.405, -46, 1, 0.47, 160)
       add(s * 63, -3.46, -46, 10, 1.2, 160)
@@ -303,13 +314,13 @@ export function riverfront(scene, g, m, batch, glow) {
       c.fillRect(512 * rng(), 512 * rng(), rng() * 7, 164 * rng())
     }
   })
-  batch(g, mist(new T.MeshBasicMaterial({ map: stain })), (add) => {
+  group(1, 0xffffff, 4, (add) => {
     for (let z = 6; z > -114; z -= 12) {
       for (let x of spans) add(x, -6.82, z, 2.17, 1.81, 2.36)
       add(0, -6.82, z, 2.17, 1.81, 2.36)
     }
   })
-  const piers = batch(g, terrace, (add) => {
+  group(1, 0xba9292, 3, (add) => {
     for (let z = 6; z > -114; z -= 12) {
       add(0, -4.34, z, 2.12, 7.33, 2.3)
       add(0, -0.99, z, 8.55, 0.94, 2.6)
@@ -335,13 +346,11 @@ export function riverfront(scene, g, m, batch, glow) {
     for (let z = 10; z > -110; z -= 6) for (let x of spans) add(x, 4.54, z, 0.24, 0.22, 0.27)
   })
   contactWires(group)
-  const updateScenery = finish()
+  const updateScenery = finish(m.deck.map, stain)
   return (d, t, quality, narrow, night) => {
     facade.emissiveIntensity = 0.88 + night * 2.7
     // The river banks are beyond the portrait chase frustum.
     bank.visible = !narrow
-    // The contiguous track bed hides its own supports from the chase camera.
-    piers.visible = !narrow
 
     bank.position.z = Math.sin(d * 0.011) * 4.6
     aviation.visible = quality > 0

@@ -1179,8 +1179,10 @@ h2 {
   }
 }
 /* Mode controls share the lobby's original thumb dock. */
-body.running #world {
+#world {
   touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 /* Match-day controls stay in the margins of the live runner stage. */
 #modelArea {

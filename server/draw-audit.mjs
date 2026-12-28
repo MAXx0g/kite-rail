@@ -17,18 +17,18 @@ try {
     await r.fulfill({
       response,
       body: (await response.text()).replace(
-        'const hero = wardrobe()',
-        'window.renderer=renderer;window.graph=scene;window.mats=m; const hero = wardrobe()',
+        'const cop = runner(true)',
+        'window.renderer=renderer;window.graph=scene;window.mats=m; const cop = runner(true)',
       ),
     })
   })
   await p.goto('http://127.0.0.1:8080')
-  const r = await p.evaluate(async () => {
+  const r = await p.evaluate(async (quality) => {
     const { createScene } = await import('./scene.js'),
       { match } = await import('./rules.js'),
       { dressLocal } = await import('./roster.js')
     document.body.replaceChildren(world)
-    const scene = createScene(document.querySelector('canvas'), 1)
+    const scene = createScene(document.querySelector('canvas'), quality)
     let calls = []
     const draw = renderer.renderBufferDirect
     renderer.renderBufferDirect = function (c, s, g, m, o, ...args) {
@@ -68,9 +68,9 @@ try {
       }
     }
     return { mean: sum / 55, peak, tally }
-  })
+  }, process.argv.includes('--ultra') ? 2 : 1)
   console.log(r.mean, r.peak, r.tally.join('\n'))
-  assert.ok(Number.isFinite(r.mean) && r.peak < 50, 'Equipped field exceeded the draw budget')
+  assert.ok(Number.isFinite(r.mean) && r.peak < 45, 'Equipped field exceeded the draw budget')
 } finally {
   await b.close()
 }

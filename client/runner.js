@@ -90,7 +90,8 @@ function actorMaterial(cop) {
         `#include <color_vertex>
       float code = floor(instanceColor.r * 0.5);
       finishId = mod(code, 4.);
-      vColor.r -= code * 2.;`,
+      vColor.r -= code * 2.;
+      if(vColor.g > 1.5) { vColor.g -= 2.; finishId += 4.; }`,
       )
     shader.fragmentShader =
       'flat varying float finishId;\nuniform vec3 retro;\n' +
@@ -117,9 +118,9 @@ function actorMaterial(cop) {
         )
         .replace(
           '#include <emissivemap_fragment>',
-          `if (finishId == 3.) {
+          `if (finishId == 3. || finishId == 7.) {
         #include <emissivemap_fragment>
-        totalEmissiveRadiance *= vColor.rgb;
+        totalEmissiveRadiance *= vColor.rgb * (finishId == 7. ? 2.5/.56 : 1.);
       } else totalEmissiveRadiance = finishId == 2. ? retro : vec3(0.);`,
         )
         .replace(
@@ -139,7 +140,7 @@ function actorMaterial(cop) {
   }
   return mat
 }
-export function runner(cop = false, id = defaultId, submitGhost = null, gear = null, replay = false) {
+export function runner(cop = false, id = defaultId, submitGhost = null, gear = null, replay = false, patrol = null) {
   const root = new T.Group(),
     hips = new T.Group(),
     body = new T.Group()
@@ -505,7 +506,22 @@ export function runner(cop = false, id = defaultId, submitGhost = null, gear = n
   }
   for (const group of groups) {
     if (!submitGhost) {
-      const draw = new T.InstancedMesh(group.geo, suit, group.parts.length)
+      // Share opaque and depth draws for matching chase geometry. The cop's
+      // wheels and independently rotated intro still use their own batches.
+      const peer = patrol?.root.children.find((mesh) => mesh.userData.shape === group.geo)
+      const draw = new T.InstancedMesh(group.geo, suit, group.parts.length + (peer?.count || 0))
+      draw.count = group.parts.length
+      draw.userData.shape = group.geo
+      if (peer) {
+        group.peer = peer
+        const colors = peer.instanceColor.array
+        for (let i = 0; i < peer.count; i++) {
+          const color = new T.Color().fromArray(colors, i * 3)
+          // Only emissive lenses need the patrol's stronger lamp intensity.
+          if (Math.floor(color.r / 2) % 4 === 3) color.g += 2
+          draw.setColorAt(i + draw.count, color)
+        }
+      }
       group.draw = draw
       draw.castShadow = packed && group.geo !== wheel
       if (packed) draw.customDepthMaterial = actorDepth
@@ -538,6 +554,23 @@ export function runner(cop = false, id = defaultId, submitGhost = null, gear = n
     legs,
     neck,
     profile,
+    joinPatrol(origin) {
+      const pos = patrol.root.position
+      for (const group of groups) {
+        const { draw, peer } = group
+        if (!peer || peer.geometry !== draw.geometry) continue
+        const data = draw.instanceMatrix.array
+        const offset = draw.count * 16
+        data.set(peer.instanceMatrix.array, offset)
+        draw.count += peer.count
+        for (let j = offset; j < draw.count * 16; j += 16) {
+          data[j + 12] += pos.x - origin.x
+          data[j + 13] += pos.y - origin.y
+          data[j + 14] += pos.z - origin.z
+        }
+        peer.visible = false
+      }
+    },
     pose(phase, bank, jump, slide, motion = null, quality = 2) {
       const shot = motion?.shot,
         idle = motion?.idle ? 1 : shot ? 1 - shot.run : 0,
@@ -760,6 +793,8 @@ export function runner(cop = false, id = defaultId, submitGhost = null, gear = n
           submitGhost(geometry, group.parts, root.position)
           continue
         }
+        group.draw.visible = true
+        group.draw.count = group.parts.length
         group.draw.geometry = geometry
         for (let i = 0; i < group.parts.length; i++)
           group.draw.setMatrixAt(i, group.parts[i].mesh.matrixWorld)
@@ -769,7 +804,7 @@ export function runner(cop = false, id = defaultId, submitGhost = null, gear = n
   }
 }
 
-export function wardrobe() {
+export function wardrobe(patrol) {
   const root = new T.Group(),
     models = new Map()
   let active
@@ -792,7 +827,7 @@ export function wardrobe() {
         evicted.root.children[0].material.dispose()
         models.delete(oldest)
       }
-      const model = runner(false, actual, null, gear)
+      const model = runner(false, actual, null, gear, false, patrol)
       model.outfit = gear?.outfit || 0
       model.hat = gear?.hat || 0
       root.add(model.root)

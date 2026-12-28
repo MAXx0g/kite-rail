@@ -45,6 +45,23 @@ try {
         }
       }
     }
+    // Feed real Ultra draws a monotonic 40 FPS interval, then healthy
+    // frame times. No quality toggle or simulated WebGL context needed.
+    view.setQuality(2)
+    const adaptive = [canvas.width]
+    let now = 40000
+    const simulate = (frames, ms) => {
+      for (let i = 0; i < frames; i++) {
+        now += ms
+        const t = (now - 39000) / 50
+        game.state.next = game.track.rows.findIndex((row) => row.tick > t)
+        view.render(game, actor, t, now)
+      }
+      adaptive.push(canvas.width)
+    }
+    simulate(55, 25)
+    simulate(10, 25)
+    simulate(285, 16)
     game.state.next = JSON.parse(state).next
     // Exercise the real ghost batches in isolation, including rooms in
     // which all three rivals chose the same high-detail outfit.
@@ -119,6 +136,7 @@ try {
       throw Error('Ghost visibility setting ignored')
     return {
       widths,
+      adaptive,
       mean: draws / n,
       peak,
       unchanged: JSON.stringify(game.state) === state,
@@ -127,9 +145,12 @@ try {
   })
   console.log('Pro Rush', stats)
   assert.deepEqual(errors, [])
-  assert.deepEqual(stats.widths, [526, 429, 780, 526])
+  assert.deepEqual(stats.widths, [526, 429, 585, 526])
+  assert.equal(stats.adaptive[0], stats.adaptive[1])
+  assert.ok(stats.adaptive[2] >= 390 && stats.adaptive[2] < stats.adaptive[1])
+  assert.ok(stats.adaptive[3] > stats.adaptive[2] && stats.adaptive[3] <= 390 * 1.45)
   assert.ok(stats.unchanged)
-  assert.ok(stats.mean < 50 && stats.peak < 50, 'Balanced must stay below 50 draw calls')
+  assert.ok(stats.mean < 45 && stats.peak < 45, 'Balanced must stay below 45 draw calls')
 } finally {
   await browser.close()
 }

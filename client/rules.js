@@ -48,6 +48,7 @@ export function match(seed, count = 4, vote = false, preset = 'JUMPS', options =
         roof: 0,
         roofLane: -1,
         roofFall: 0,
+        leftRoofAt: -99,
         springJump: false,
         jumpBase: 0,
         power: '',
@@ -114,25 +115,48 @@ function updatePower(p, t) {
   const left = p.powerUntil - t
   p.rate = p.power === 'surge' ? 1 + 0.38 * Math.min(1, left / 18, (101 - left) / 6) : 1
 }
-function pickUp(p, row, t, from, track) {
+function surface(p, row, t, progress, track) {
+  if (row?.ramp == null || Math.abs(row.tick - progress) >= 20) return
   const age = t - p.jump
-  if (row.ramp != null) {
-    const z = distance(p.progress, track) - row.z
-    const ramp = p.lane === row.ramp
-    const tall = row.pattern[p.lane] === 'w'
-    const spring = p.springJump && age >= 5 && age <= 19
-    if ((ramp && z >= -11 && z <= -4) || (spring && (ramp || tall) && z >= -4 && z < 9))
-      p.roofLane = p.lane
-    if (p.roofLane === p.lane && z >= -11 && z < 11) {
-      if (z > 3 && z < 5 && age > flightTicks(p) && ramp) {
-        p.roofLane = -1
-      } else {
-        p.roofFall = 0
-        p.roof = Math.max(0, Math.min(2.4, ((z + 11) * 2.4) / 7))
-      }
+  const z = distance(progress, track) - row.z
+  const ramp = p.lane === row.ramp
+  const tall = row.pattern[p.lane] === 'w'
+  const spring = p.springJump && age >= 5 && age <= 19
+  if ((ramp && z >= -11 && z <= -4) || (spring && (ramp || tall) && z >= -4 && z < 9))
+    p.roofLane = p.lane
+  if (p.roofLane === p.lane && z >= -11 && z < 11) {
+    if (z > 3 && z < 5 && age > flightTicks(p) && ramp) {
+      p.roofLane = -1
+    } else {
+      p.roofFall = 0
+      p.roof = Math.max(0, Math.min(2.4, ((z + 11) * 2.4) / 7))
     }
   }
+}
+// Both the referee and the predicting client simulate the same deck contacts.
+// Item awards and collisions stay exclusively in step().
+export function advanceSurface(p, t, progress, route, next) {
+  advanceLane(p, t)
+  if (p.roofLane !== p.lane) p.roofLane = -1
+  if (p.roof > 0) {
+    if (!p.roofFall) p.leftRoofAt = t
+    p.roofFall += 0.08
+    p.roof = Math.max(0, p.roof - p.roofFall)
+    if (!p.roof) p.roofLane = -1
+  }
+  surface(p, route.rows[next - 1], t, progress, route)
+  surface(p, route.rows[next], t, progress, route)
+}
+export function landOnDeck(p, t) {
+  if (p.roof > 0 && p.jump >= 0 && t - p.jump > flightTicks(p) / 2 && !clearance(p, t)) {
+    p.jump = -99
+    p.springJump = false
+    p.jumpBase = 0
+  }
+}
+function pickUp(p, row, t, from) {
   if (!row.items) return
+  const age = t - p.jump
   for (let j = 0; j < row.items.length; j++) {
     const item = row.items[j]
     if (item.tick <= from || item.tick > p.progress) continue
@@ -230,17 +254,11 @@ export function step(game, ai = false, forfeits = 0) {
     const row = route.rows[p.next]
     const contact = row && p.progress >= row.tick
     if (p.out) continue
-    advanceLane(p, t)
-    if (p.roofLane !== p.lane) p.roofLane = -1
-    if (p.roof > 0) {
-      p.roofFall += 0.08
-      p.roof = Math.max(0, p.roof - p.roofFall)
-      if (!p.roof) p.roofLane = -1
-    }
+    advanceSurface(p, t, p.progress, route, p.next)
     const prev = route.rows[p.next - 1]
     const from = trial ? s.progress - (t < s.slowUntil ? 0.64 : 1 + s.flow) : p.progress - p.rate
-    if (prev && p.progress - prev.tick < 20) pickUp(p, prev, t, from, route)
-    if (row && row.tick - p.progress < 20) pickUp(p, row, t, from, route)
+    if (prev && p.progress - prev.tick < 20) pickUp(p, prev, t, from)
+    if (row && row.tick - p.progress < 20) pickUp(p, row, t, from)
     if (contact) {
       p.next++
       p.contactTick = t
@@ -270,11 +288,7 @@ export function step(game, ai = false, forfeits = 0) {
       }
     }
     // Touchdown on a raised deck can be earlier than the flat-ground timer.
-    if (p.roof > 0 && p.jump >= 0 && t - p.jump > flightTicks(p) / 2 && !clearance(p, t)) {
-      p.jump = -99
-      p.springJump = false
-      p.jumpBase = 0
-    }
+    landOnDeck(p, t)
     if (p.out) {
       p.outTick = t
       ;(fallen ??= []).push(p)
