@@ -1,3 +1,4 @@
+import { LANE_CENTERS, RAIL_OFFSET } from './lanes.js'
 import * as T from './vendor/three.module.min.js'
 import { trees } from './skyline.js'
 import { random } from './course.js'
@@ -353,9 +354,9 @@ export function hardware(g, m, batch, scene, glow) {
   const post = metricUV(m.truss.clone(), 1.6)
   post.color.setHex(0xbda8a3)
   batch(g, m.rust, (add) => {
-    for (let lane = -1; lane <= 1; lane++)
+    for (const center of LANE_CENTERS)
       for (let side of [-1, 1]) {
-        const x = 2.4 * lane + side * 0.718
+        const x = center + side * RAIL_OFFSET
         for (let z = 6; z > -99; z -= 12) {
           add(x, -0.013, z, 0.061, 0.09, 12)
           add(x, -0.039, z, 0.158, 0.029, 12)
@@ -369,9 +370,9 @@ export function hardware(g, m, batch, scene, glow) {
   })
   batch(g, post, (add) => {
     for (let z = 10; z > -42; z -= 0.75)
-      for (let k = -1; k <= 1; k++)
+      for (const center of LANE_CENTERS)
         for (let s of [-1, 1]) {
-          const x = 2.4 * k + s * 0.718
+          const x = center + s * RAIL_OFFSET
           add(x, -0.039, z, 0.35, 0.032, 0.189)
           for (let side of [-1, 1]) add(x + side * 0.111, -0.001, z, 0.105, 0.035, 0.09, 0, -side * 0.46)
         }

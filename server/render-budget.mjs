@@ -57,6 +57,26 @@ try {
     const pack = rivals(scene, canvas)
     const tags = canvas.nextElementSibling
     const players = structuredClone(game.state.players)
+    const { LANE_CENTERS } = await import('./lanes.js')
+    const { SEAT_COLORS } = await import('./roster.js')
+    const probe = {
+      add(player, position) {
+        if (position.x !== LANE_CENTERS[player.lane] || position.y !== 0)
+          throw Error('Ghost left its lane or sleeper surface')
+      },
+    }
+    for (let lane = 0; lane < 3; lane++) {
+      for (const player of players) player.lane = lane
+      for (let seat = 0; seat < 4; seat++) {
+        camera.position.x = LANE_CENTERS[seat % 3]
+        pack.update(camera, players, seat, 40, 0.05, 10, true, 'On', false, 1, 0.5, probe)
+        const colors = scene.children[0].material.uniforms.colors.value
+        if (colors.some((color, i) => '#' + color.getHexString() !== SEAT_COLORS[i]))
+          throw Error('Ghost palette differs from HUD')
+      }
+    }
+    camera.position.x = 0
+    for (const player of players) player.lane = 1
     const pose = (seat, level = 'On', reset = false) =>
       pack.update(camera, players, seat, 40, 0.05, 10, reset, level, false, 1, 0.5)
     for (const profile of runners) {

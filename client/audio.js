@@ -1,7 +1,8 @@
-// All buffers and sources originate here. Nothing opens an AudioContext until
+import { musicPlayer, prepareScore } from './music.js'
+// Nothing opens an AudioContext until
 // unlock is called by a gesture. Engine and wind are persistent, gain-gated beds.
 let ctx, noise, sfx, ambience, wind, motor, windFilter, drive
-let enabled = true,
+let enabled = 1,
   airEnabled = true,
   active = false
 let pulse = -1,
@@ -18,12 +19,32 @@ function gain(parent, volume) {
 function ramp(param, value, tau = 0.04) {
   param.setTargetAtTime(value, ctx.currentTime, tau)
 }
-export function levels(fx, air) {
+let score,
+  music,
+  scene = 'home',
+  musicLevel = 0.62,
+  pendingCheer = false
+export function prepareMusic() {
+  if (!music && !score) score = prepareScore()
+}
+export function soundtrack(next) {
+  if (scene === next) return
+  scene = next
+  music?.update(scene, document.hidden ? 0 : musicLevel)
+}
+export function fanfare() {
+  if (!musicLevel || document.hidden) return
+  if (music) music.celebrate()
+  else pendingCheer = true
+}
+export function levels(fx, air, track) {
   enabled = fx
   airEnabled = air
+  musicLevel = track
   if (ctx) {
-    ramp(sfx.gain, fx ? 0.52 : 0)
+    ramp(sfx.gain, fx * 0.52)
     ramp(ambience.gain, air ? 0.47 : 0)
+    music?.update(scene, document.hidden ? 0 : musicLevel)
   }
 }
 export function unlock() {
@@ -39,8 +60,16 @@ export function unlock() {
     limiter.threshold.value = -10
     limiter.ratio.value = 6
     limiter.connect(ctx.destination)
-    sfx = gain(limiter, enabled ? 0.52 : 0)
+    sfx = gain(limiter, enabled * 0.52)
     ambience = gain(limiter, airEnabled ? 0.47 : 0)
+    prepareMusic()
+    score.then((parts) => {
+      music = musicPlayer(ctx, limiter, parts)
+      score = null
+      music.update(scene, document.hidden ? 0 : musicLevel)
+      if (pendingCheer) fanfare()
+      pendingCheer = false
+    })
     noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate)
     const data = noise.getChannelData(0)
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1

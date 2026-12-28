@@ -1,3 +1,4 @@
+import { LANE_CENTERS, GROUND_Y } from './lanes.js'
 import * as T from './vendor/three.module.min.js'
 import { materials } from './textures.js'
 import { bridge } from './bridge.js'
@@ -112,11 +113,7 @@ export function createScene(canvas, initial = 1) {
     const z = d - dist
     ghost.root.visible = z < 3 && z > -66
     if (ghost.root.visible) {
-      ghost.root.position.set(
-        pose.x + 0.31 * Math.max(0, 1 - Math.abs(z)),
-        0.08 + pose.roof + pose.height + pose.hop,
-        z,
-      )
+      ghost.root.position.set(pose.x, GROUND_Y + pose.roof + pose.height + pose.hop, z)
       ghost.pose(phase, pose.bank, pose.jump, pose.slide, pose, 0)
     }
   }
@@ -241,7 +238,7 @@ export function createScene(canvas, initial = 1) {
     lighting(0)
     if (ghost) ghost.root.visible = false
     const model = hero.select(id, gear)
-    hero.root.position.set(0, 0.08, 0)
+    hero.root.position.set(LANE_CENTERS[1], GROUND_Y, 0)
     const age = (now - switched) * 0.001
     idle.emote = age >= 0 && age < 0.8 ? Math.sin((age * Math.PI) / 0.8) : 0
     hero.root.rotation.y = preview
@@ -318,7 +315,7 @@ export function createScene(canvas, initial = 1) {
       hits = p.hits
       rowIndex = next
       hero.select(p.runnerId, p.gear)
-      x = (p.lane - 1) * 2.4
+      x = LANE_CENTERS[p.lane]
       velocity = height = slide = tilt = freeze = 0
       impactAt = -1000
       // A camera handoff keeps the original approach distance. Resetting
@@ -396,7 +393,7 @@ export function createScene(canvas, initial = 1) {
     if (trial && tick >= 0) replay(game, t, d, reset || t < 1)
     else if (ghost) ghost.root.visible = false
     const danger = tick >= 0 && (sudden(game.track, t) || t < p.until) && !p.out && !game.state.over,
-      target = (p.lane - 1) * 2.4
+      target = LANE_CENTERS[p.lane]
     motion.update(p, tick, dt, phase, reset)
     motion.dt = dt
     motion.resetPose = reset && !cinematic
@@ -423,7 +420,7 @@ export function createScene(canvas, initial = 1) {
     slide = motion.slide
     height = motion.height + motion.hop + (cinematic ? cue.hop * 0.21 : 0)
     const air = motion.jump
-    hero.root.position.set(x, 0.08 + height + motion.roof, 0)
+    hero.root.position.set(x, GROUND_Y + height + motion.roof, 0)
     const actor = hero.select(p.runnerId, p.gear)
     actor.pose(phase, motion.bank, air, slide, motion, cinematic && cue.run === 0 ? 2 : quality)
     const newCoin = p.coins > coins

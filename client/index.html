@@ -175,15 +175,17 @@
       <div id="captureTitle" hidden>Caught!</div>
       <div id="telemetry" hidden><b id="metric"></b><span id="split"></span></div>
       <output id="fps" class="glass" hidden></output>
+      <div id="caught" role="status" hidden></div>
+      <nav id="watch" aria-label="Spectator controls" hidden>
+        <button id="prevWatch" aria-label="Previous runner">‹ Prev</button>
+        <strong id="watching" aria-live="polite"
+          ><small>Spectating · </small><span id="watchName"></span
+        ></strong>
+        <button id="switch" aria-label="Next runner">Next ›</button>
+        <button id="results">Results</button>
+        <button id="exitWatch" aria-label="Leave to lobby">Lobby</button>
+      </nav>
       <div id="broadcast">
-        <div id="watch" class="glass" hidden>
-          <div id="caught"></div>
-          <strong id="watching"></strong>
-          <div class="watchTools">
-            <button id="prevWatch">‹ Prev</button><button id="switch">Next ›</button
-            ><button id="results">Results</button><button id="exitWatch">Leave to lobby</button>
-          </div>
-        </div>
         <div id="count"></div>
         <div id="event"></div>
         <div id="toast" role="status"></div>

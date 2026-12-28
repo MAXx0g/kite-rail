@@ -1,3 +1,4 @@
+import { LANE_CENTERS, RAIL_OFFSET, GROUND_Y, LANE_WIDTH } from './lanes.js'
 import * as T from './vendor/three.module.min.js'
 import { atmosphere } from './atmosphere.js'
 import { riverfront, hardware } from './riverfront.js'
@@ -57,9 +58,10 @@ export function bridge(scene, m) {
       }
     }
   })
+  const tieY = GROUND_Y - 0.12 / 2
   const sleepers = batch(g, m.timber, (add) => {
     for (let z = 10; z > -98; z -= 0.75)
-      for (let x = -2.4; x <= 2.4; x += 2.4) add(x, -0.112, z, 2.28, 0.12, 0.31)
+      for (const x of LANE_CENTERS) add(x, tieY, z, LANE_WIDTH - 0.12, 0.12, 0.31)
   })
   // Move only the sleepers under visible breaks. The repeating bridge
   // keeps the same instance buffer, including through spectator switches.
@@ -70,22 +72,22 @@ export function bridge(scene, m) {
     const buffer = sleepers.instanceMatrix
     if (lane < 0) {
       if (nHidden) buffer.needsUpdate = true
-      while (nHidden) buffer.array[hiddenTies[--nHidden]] = -0.112
+      while (nHidden) buffer.array[hiddenTies[--nHidden]] = tieY
       return
     }
     const centre = Math.round((10 + g.position.z - z) / 0.75)
     for (let n = centre - 2; n <= centre + 2; n++) {
-      if (n < 0 || n * 3 + lane >= sleepers.count) continue
-      const index = (n * 3 + lane) * 16 + 13
+      if (n < 0 || n * LANE_CENTERS.length + lane >= sleepers.count) continue
+      const index = (n * LANE_CENTERS.length + lane) * 16 + 13
       hiddenTies[nHidden++] = index
       buffer.array[index] = -4
     }
     buffer.needsUpdate = true
   }
   batch(g, m.steel, (add) => {
-    for (let x = -2.4; x <= 2.4; x += 2.4)
+    for (const x of LANE_CENTERS)
       for (let s of [-1, 1]) {
-        for (let z = 6; z > -102; z -= 12) add(x + s * 0.718, 0.042, z, 0.116, 0.052, 12)
+        for (let z = 6; z > -102; z -= 12) add(x + s * RAIL_OFFSET, 0.042, z, 0.116, 0.052, 12)
         for (let z = 10; z > -62; z -= 0.75) add(x + s * 0.832, -0.021, z, 0.095, 0.07, 0.14)
       }
     for (let s of [-1, 1]) for (let y of [0.51, 1.02]) add(s * 4.08, y, -48, 0.098, 0.1, 120)

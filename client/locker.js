@@ -1,7 +1,7 @@
 import { $, button, sheet, dismiss, pop, notice, label } from './interface.js'
 import { catalog, cleanName, cleanGear, wallet, dailyPrizes } from './profile.js'
 import { character } from './roster.js'
-import { sound } from './audio.js'
+import { sound, fanfare } from './audio.js'
 
 export const account = wallet()
 export const preview = { id: '', gear: {}, layout: { x: 0, y: 0, height: 0 } }
@@ -120,6 +120,7 @@ export function setupLocker(choice, update) {
         b.setAttribute('aria-pressed', b.dataset.type === type)
       }
       $('funds').querySelector('b').textContent = account.data.balance.toLocaleString()
+      panel.dataset.category = type
       panel.style.setProperty('--swatch', item.tint)
       label('piece', item.name)
       label(
@@ -177,7 +178,7 @@ export function setupLocker(choice, update) {
       '',
       () => {
         if (account.claim()) {
-          sound('kite')
+          fanfare()
           pop($('calendar').children[today.index])
           balance()
           draw()

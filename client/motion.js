@@ -1,3 +1,4 @@
+import { LANE_CENTERS } from './lanes.js'
 // Animation consumes a referee snapshot, never mutates it. All times here are
 // in seconds except the unmodified simulation tick fields on the player.
 const clamp = (x) => Math.max(0, Math.min(1, x))
@@ -52,7 +53,7 @@ export class Motion {
       this.lane = p.lane
       this.from = p.lane
       this.lastFoot = -1
-      this.x = (p.lane - 1) * 2.4
+      this.x = LANE_CENTERS[p.lane]
       this.velocity = 0
       this.height = 0
       this.roof = p.roof || 0
@@ -105,7 +106,7 @@ export class Motion {
       this.fallTime = 10
       this.slam = false
     }
-    const target = (this.lane - 1) * 2.4
+    const target = LANE_CENTERS[this.lane]
     // Closed-form critically damped motion remains stable on uneven frame times.
     const frequency = 33,
       decay = Math.exp(-frequency * dt)
@@ -113,6 +114,10 @@ export class Motion {
       b = this.velocity + frequency * dx
     this.x = target + decay * (dx + b * dt)
     this.velocity = decay * (this.velocity - frequency * b * dt)
+    if (Math.abs(this.x - target) < 1e-5 && Math.abs(this.velocity) < 1e-3) {
+      this.x = target
+      this.velocity = 0
+    }
     this.air = jumping ? clamp(jumpAge / duration) : 0
     this.jump = 4 * this.air * (1 - this.air)
     this.launch = jumping ? 1 - smooth(jumpAge / 4) : 0

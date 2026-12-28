@@ -122,7 +122,9 @@ try {
             r.height >= 48 &&
             r.left >= 0 &&
             r.right <= innerWidth &&
-            r.bottom <= innerHeight * 0.45
+            (b.closest('#watch')
+              ? r.top >= innerHeight * 0.85 && r.bottom <= innerHeight
+              : r.bottom <= innerHeight * 0.45)
           )
         }),
       ),

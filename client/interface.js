@@ -1,4 +1,4 @@
-import { character, runners } from './roster.js'
+import { character, runners, SEAT_COLORS } from './roster.js'
 import { cleanName } from './profile.js'
 export const $ = (id) => document.getElementById(id)
 export const ordinal = (n) => n + ['', 'st', 'nd', 'rd', 'th'][n]
@@ -57,6 +57,7 @@ export function button(title, action, css = '', parent = $('panel')) {
 let opener
 export function sheet(title, content = '', buttons = []) {
   notice('')
+  $('panel').removeAttribute('data-category')
   document.body.classList.remove('preview')
   $('panel').removeAttribute('data-page')
   if ($('overlay').hidden) opener = document.activeElement
@@ -93,6 +94,7 @@ export function seats(room, index, id, bots, capacity, name, preview) {
     const ready = (bots && !you) || s?.ready
     const seat = $('seats').children[i] || document.createElement('button')
     seat.className = you ? 'seat self' : 'seat'
+    seat.style.setProperty('--seat', SEAT_COLORS[i])
     seat.innerHTML =
       badge(i, runner, ready ? 'checked' : runner ? '' : 'empty') +
       '<b>' +

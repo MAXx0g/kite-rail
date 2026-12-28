@@ -1,3 +1,4 @@
+export const SEAT_COLORS = Object.freeze(['#ff6585', '#ffca34', '#37e5ff', '#a3ff12'])
 export const runners = [
   {
     id: 'aarav',

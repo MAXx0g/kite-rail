@@ -1,10 +1,20 @@
 import { Local, Online } from './net.js'
 import { createScene, presets } from './scene.js'
-import { levels, sound, quiet, mix, resetSound, unlock } from './audio.js'
+import {
+  levels,
+  sound,
+  quiet,
+  mix,
+  resetSound,
+  unlock,
+  prepareMusic,
+  soundtrack,
+  fanfare,
+} from './audio.js'
 import { best, record, summary, modes, medal, clockTime, split, limits } from './records.js'
 import { sudden as isSudden } from './rules.js'
 import { DEATH, difficulties, levelOf } from './course.js'
-import { character, runners, runnerId } from './roster.js'
+import { character, runners, runnerId, SEAT_COLORS } from './roster.js'
 import { IntentBuffer, direction } from './input.js'
 import {
   $,
@@ -45,6 +55,7 @@ const params = new URLSearchParams(location.search)
 const endpoint = params.get('server') || document.querySelector('meta[name=room-server]')?.content
 const hosted = location.protocol !== 'file:' || !!endpoint
 const opts = {
+  music: true,
   sfx: true,
   ambience: true,
   haptics: true,
@@ -53,6 +64,15 @@ const opts = {
   fps: false,
 }
 for (const k of Object.keys(opts)) opts[k] = read('kr.' + k, opts[k] ? 'on' : 'off') === 'on'
+// Respect players who silenced the whole game before the music update.
+if (!opts.sfx && !opts.ambience && read('kr.music', null) === null) opts.music = false
+const volume = {
+  music: Number(read('kr.musicVolume', 62)),
+  sfx: Number(read('kr.sfxVolume', 90)),
+}
+for (const k of Object.keys(volume))
+  if (!Number.isFinite(volume[k]) || volume[k] < 1 || volume[k] > 100) volume[k] = 75
+let muted = read('kr.muted', 'off') === 'on'
 let choice = runnerId(read('runnerId')),
   quality = presets.indexOf(read('kr.graphics'))
 const ghostLevels = ['On', 'Subtle', 'Off']
@@ -96,11 +116,16 @@ function vibrate(key) {
   if (opts.haptics && navigator.vibrate) navigator.vibrate(pulses[key])
 }
 function closeAudio() {
-  levels(opts.sfx, opts.ambience)
+  const audible = !muted && (opts.music || opts.sfx || opts.ambience)
+  levels(
+    !muted && opts.sfx ? volume.sfx / 100 : 0,
+    !muted && opts.ambience,
+    !muted && opts.music ? volume.music / 100 : 0,
+  )
   $('mute')
     .querySelector('use')
-    .setAttribute('href', opts.sfx || opts.ambience ? '#sound' : '#silent')
-  $('mute').setAttribute('aria-label', opts.sfx || opts.ambience ? 'Mute audio' : 'Enable audio')
+    .setAttribute('href', audible ? '#sound' : '#silent')
+  $('mute').setAttribute('aria-label', audible ? 'Mute audio' : 'Enable audio')
   $('fps').hidden = !opts.fps
   label('qualityLabel', ['60', 'BAL', 'ULTRA'][quality])
 }
@@ -111,9 +136,58 @@ function toggle(k) {
 }
 closeAudio()
 $('mute').onclick = () => {
-  const on = !(opts.sfx || opts.ambience)
-  for (const k of ['sfx', 'ambience']) if (opts[k] !== on) toggle(k)
-  notice(on ? 'Audio on' : 'Audio muted')
+  const any = opts.music || opts.sfx || opts.ambience
+  muted = any && !muted
+  if (!any) for (const k of ['music', 'sfx', 'ambience']) toggle(k)
+  save('kr.muted', muted ? 'on' : 'off')
+  closeAudio()
+  notice(muted ? 'Audio muted' : 'Audio on')
+}
+function mixer() {
+  const group = document.createElement('div')
+  group.id = 'mixer'
+  $('panel').append(group)
+  const redraw = () => {
+    for (const key of ['music', 'sfx']) {
+      const on = opts[key] && !muted
+      const b = $(key + 'Toggle')
+      b.setAttribute('aria-checked', on)
+      b.querySelector('b').textContent = on ? 'ON' : 'OFF'
+      $(key + 'Volume').value = on ? volume[key] : 0
+      $(key + 'Value').textContent = (on ? volume[key] : 0) + '%'
+    }
+    closeAudio()
+  }
+  for (const k of ['music', 'sfx']) {
+    const title = k === 'sfx' ? 'SFX' : 'Music'
+    const row = document.createElement('div')
+    group.append(row)
+    const set = (value) => {
+      if (value > 0) {
+        muted = false
+        save('kr.muted', 'off')
+        volume[k] = value
+        save('kr.' + k + 'Volume', value)
+      }
+      opts[k] = value > 0
+      save('kr.' + k, opts[k] ? 'on' : 'off')
+      redraw()
+    }
+    const b = button('', () => set(muted || !opts[k] ? volume[k] : 0), 'toggle', row)
+    b.id = k + 'Toggle'
+    b.setAttribute('role', 'switch')
+    b.innerHTML = title + ' <b></b>'
+    const range = document.createElement('input')
+    range.type = 'range'
+    range.id = k + 'Volume'
+    range.setAttribute('aria-label', title + ' volume')
+    range.oninput = () => set(range.valueAsNumber)
+    const amount = document.createElement('output')
+    amount.id = k + 'Value'
+    amount.htmlFor.add(range.id)
+    row.append(range, amount)
+  }
+  redraw()
 }
 function graphics(quick) {
   const g = document.createElement('div')
@@ -148,6 +222,7 @@ function settings(quick = false) {
   touch = null
   buffer.reset()
   const inGame = mode === 'game'
+  if (inGame) soundtrack('duck')
   if (inGame && client.mode !== 'room' && !paused) {
     paused = true
     client.pause()
@@ -178,6 +253,10 @@ function settings(quick = false) {
     )
     b.setAttribute('aria-pressed', level === ghostLevel)
   }
+  if (!quick) mixer()
+  const preferences = document.createElement('div')
+  preferences.id = 'preferences'
+  $('panel').append(preferences)
   function setting(k, name) {
     const redraw = () => {
       b.innerHTML = name + '<b>' + (opts[k] ? 'ON' : 'OFF') + '</b>'
@@ -191,6 +270,7 @@ function settings(quick = false) {
         updateBlur()
       },
       'toggle',
+      preferences,
     )
     b.setAttribute('role', 'switch')
     if (k === 'blur') b.id = 'motionBlur'
@@ -204,7 +284,6 @@ function settings(quick = false) {
       b.textContent = 'Live FPS · ' + (opts.fps ? 'On' : 'Off')
     })
   } else {
-    setting('sfx', 'SFX')
     setting('ambience', 'Ambience')
     setting('haptics', 'Haptics')
     setting('fps', 'Show FPS')
@@ -221,8 +300,11 @@ function settings(quick = false) {
   }
   button('Resume', resume, 'primary')
   const local = client.mode !== 'room'
-  if (local) button('Restart', () => localStart(client.mode))
-  button(local ? 'Leave match' : 'Leave room', () => home(false), 'back')
+  const actions = document.createElement('div')
+  actions.className = 'pair'
+  $('panel').append(actions)
+  if (local) button('Restart', () => localStart(client.mode), '', actions)
+  button(local ? 'Leave match' : 'Leave room', () => home(false), 'back', actions)
 }
 function resume() {
   dismiss()
@@ -446,6 +528,7 @@ function disconnect() {
   joining = manualRoom = false
 }
 function resetHome() {
+  soundtrack('home')
   $('home').inert = false
   $('home').style.opacity = ''
   $('home').style.transform = ''
@@ -724,6 +807,8 @@ $('solo').onclick = () => {
 }
 
 function start() {
+  soundtrack('run')
+  $('caught').hidden = true
   // The lobby can compact seats before the last capture animation finishes.
   roundSeat = client.game.localIndex ?? client.index
   receipt = [client.game.matchSeed, client.round ?? Date.now(), roundSeat].join('/')
@@ -758,7 +843,7 @@ function start() {
   $('badges').replaceChildren()
   for (const [i, p] of players.entries()) {
     const b = button('', () => focusPlayer(i), 'badge', $('badges'))
-    b.style.setProperty('--c', character(p.runnerId).swatch)
+    b.style.setProperty('--seat', SEAT_COLORS[i])
     b.innerHTML = '<span>' + p.id + '</span><small></small>'
     b.querySelector('small').textContent = playerName(p)
     b.title = playerName(p)
@@ -815,9 +900,19 @@ function updatePowers(p, tick) {
   if (dial.dataset.time !== seconds) dial.dataset.time = seconds
   if (caption.textContent !== title) caption.textContent = title
 }
+let captureNoticeTimer
 function focusPlayer(n) {
   const s = client.game.state
   if (!s.players[roundSeat].out || s.players[n].out || s.over || n === watch) return
+  if (watch === roundSeat) {
+    const me = s.players[roundSeat]
+    label('caught', 'CAUGHT · ' + ordinal(me.rank).toUpperCase() + ' · ' + reason(me))
+    $('caught').hidden = false
+    clearTimeout(captureNoticeTimer)
+    captureNoticeTimer = setTimeout(() => {
+      $('caught').hidden = true
+    }, 2500)
+  }
   label('toast', '')
   watch = n
   lastCoins = s.players[n].coins || 0
@@ -826,7 +921,8 @@ function focusPlayer(n) {
   hornAt = -1
   $('watch').hidden = false
   $('hud').classList.add('watchMode')
-  label('watching', 'Spectating · ' + playerName(s.players[n]))
+  $('watching').style.setProperty('--runner', SEAT_COLORS[n])
+  label('watchName', playerName(s.players[n]))
 }
 function nextWatch(dir = 1) {
   const s = client.game.state
@@ -872,6 +968,13 @@ function hud(s, p, tick) {
   const seconds = Math.floor(t / 20),
     sudden = isSudden(track, t)
   const warn = p.until > t && t >= 0
+  soundtrack(
+    p.out || s.over || !$('overlay').hidden
+      ? 'duck'
+      : warn || sudden || p.power === 'surge'
+        ? 'chase'
+        : 'run',
+  )
   $('patrol').hidden = p.out || s.over || (!warn && !sudden)
   if (!$('patrol').hidden) {
     label('danger', sudden ? 'Sudden death' : 'Patrol close')
@@ -1015,10 +1118,6 @@ function hud(s, p, tick) {
   label('tokens', p.tokens)
   updatePowers(p, tick)
   $('hints').hidden = !first || me.out || t < 0
-  if (me.out && watch !== roundSeat) {
-    $('watch').hidden = false
-    label('caught', 'CAUGHT · ' + ordinal(me.rank).toUpperCase() + ' · ' + reason(me))
-  }
   prevTick = t
   previousFree = free
 }
@@ -1035,6 +1134,8 @@ function rematchLabel() {
 }
 function finish(s) {
   mode = 'result'
+  soundtrack('result')
+  fanfare()
   quiet()
   liveBoard = false
   $('hud').hidden = true
@@ -1273,6 +1374,7 @@ document.addEventListener('pointerup', (e) => {
 })
 document.addEventListener('pointercancel', () => (touch = null))
 document.addEventListener('click', (e) => {
+  unlock()
   if (e.target.closest('button')) sound('click')
 })
 document.addEventListener(
@@ -1310,6 +1412,7 @@ document.addEventListener('keydown', (e) => {
     choose(e.code === 'ArrowLeft' ? -1 : 1)
 })
 document.addEventListener('visibilitychange', () => {
+  closeAudio()
   if (document.hidden) {
     quiet()
     buffer.reset()
@@ -1325,6 +1428,7 @@ requestAnimationFrame(() =>
       measure()
       setupLocker(() => choice, syncIdentity)
       world.stage(choice, performance.now(), layout, turnAt, account.data.gear)
+      prepareMusic()
       loading = false
       $('cover').hidden = true
       dock()

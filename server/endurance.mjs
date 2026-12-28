@@ -15,7 +15,14 @@ try {
   // This harness owns the renderer. Keep the live lobby off the test canvas.
   await page.route('**/main.js', (route) => route.fulfill({ contentType: 'text/javascript', body: '' }))
   await page.goto(process.env.BASE_URL || 'http://127.0.0.1:8080')
+  await page.evaluate(async () => {
+    const audio = await import('./audio.js')
+    audio.prepareMusic()
+    document.addEventListener('pointerup', audio.unlock, { once: true })
+  })
+  await page.touchscreen.tap(90, 90)
   const result = await page.evaluate(async () => {
+    const { soundtrack } = await import('./audio.js')
     const { createScene } = await import('./scene.js'),
       { match } = await import('./rules.js'),
       { dressLocal } = await import('./roster.js')
@@ -61,6 +68,9 @@ try {
       for (let i = 0; i < game.state.players.length; i++) game.state.players[i].progress = t
       p.lane = lanes[phase % 4]
       p.power = powers[Math.floor(elapsed / 6) % 4]
+      soundtrack(
+        p.power === 'surge' || (elapsed >= 30 && elapsed < 38) || elapsed >= 80 ? 'chase' : 'run',
+      )
       p.until = elapsed >= 30 && elapsed < 38 ? 760 : 0
       p.hits = Number(elapsed >= 30)
       p.tokens = Math.floor(elapsed / 4)

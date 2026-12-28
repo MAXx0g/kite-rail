@@ -47,7 +47,7 @@ On the computer, open http://localhost:8080. On phones connected to the same net
 
 In Knockout and Rush, the solid runner is the one to watch. Translucent rivals can pass through you. Each seat has its own hazards and kites, so a rival may jump on a clear lane. A pulsing red name means the patrol is chasing that runner. Settings → Rival ghosts lets you choose On, Subtle or Off. This preference leaves the Time Trials personal best replay alone.
 
-Switching changes the solid runner, visible obstacles, pickups, power timer and approach warnings together. Spacing between runners helps keep all three lanes readable on narrow displays. It has no effect on ranking.
+After capture the reason appears at the top for 2.5 seconds. The spectator controls sit at the bottom above the phone's safe area. Switching changes the solid runner, visible obstacles, pickups, power timer and signature color dot together. Spacing between runners helps keep all three lanes readable on narrow displays. It has no effect on ranking.
 
 The server binds to all interfaces by default. Set HOST to 127.0.0.1 for local-only access or PORT to change the port. For public hosting use an HTTPS reverse proxy with WebSocket upgrades, set ORIGIN to the exact client origin, and use one server process for the in-memory room registry. Rooms do not survive a server restart. Keep the proxy idle timeout above the heartbeat interval. The client defaults to Socket.IO 4 on the page origin. Forward /socket.io/ including polling requests and WebSocket upgrades. For a separate Socket.IO server use its HTTP or HTTPS origin. An explicit ws or wss URL selects the legacy WebSocket protocol at /. To host the client separately serve the client folder statically and set a room-server meta tag in index.html to a trusted wss URL, or pass the WebSocket URL in the server query parameter. Use the same version on the server and client. Failed initial room connections fall back to bot play. Room lookup errors keep the code entry screen available.
 
@@ -63,7 +63,15 @@ Jump striped rails and broken sleepers. Slide under gantries. Read each lane of 
 
 **Kite Coins** are earned locally. Each race awards collected coins and one per full second survived. Multiplayer placements add 60, 35, 20 or 10 coins. Leaving spectate early banks your reward. **Store** previews each item before purchase. **Daily** uses local calendar dates and unlocks the Crown of Kites on day seven. Gear and names are shared with room members. Coins, inventory, daily streaks and records stay in that browser's storage.
 
-Practice opens with a crate, a beam and a lane barrier at 4, 8.5 and 13 seconds. First-run hints fade after two successful moves. Swipes need 24 pixels on the dominant axis. Early inputs stay queued for up to 180 ms. Settings control SFX, wind ambience, vibration where supported, camera shake, graphics and FPS. Sound starts after a user gesture.
+Practice opens with a crate, a beam and a lane barrier at 4, 8.5 and 13 seconds. First-run hints fade after two successful moves. Swipes need 24 pixels on the dominant axis. Early inputs stay queued for up to 180 ms. Settings control music, SFX, wind ambience, vibration where supported, camera shake, graphics and FPS.
+
+## Festival soundtrack
+
+Tap or press a key to unlock the sound. The speaker button mutes and restores the mix. Music and SFX have separate switches and volume sliders in Settings. Returning a slider to zero mutes that channel while keeping the last nonzero volume for its switch.
+
+The original score in `client/music.js` synthesizes an eight-bar 104 BPM lobby groove, a 16-bar 132 BPM run theme, a synchronized chase layer and a reward fanfare. A one-time worker prepares the samples locally. Web Audio mixes the layers during patrol, Surge and Sudden Death, and ducks the score on pause and capture. Both builds run without fetching audio files.
+
+From `server`, run `node festival-test.mjs` and `node festival-test.mjs --offline` for Chrome audio, settings and spectating checks. Run `node endurance.mjs` separately to measure the renderer with music playing.
 
 With Signal vote enabled, hold the left lane for jumps, center to abstain or right for slides when the vote ends at 38 seconds. A tie uses the room preset. The next two sections use the winning action.
 

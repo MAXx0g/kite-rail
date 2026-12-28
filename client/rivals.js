@@ -1,9 +1,10 @@
+import { GROUND_Y } from './lanes.js'
 import * as T from './vendor/three.module.min.js'
 import { Motion } from './motion.js'
 import { runner, lookKey } from './runner.js'
 import { distance } from './course.js'
 import { stridePhase } from './intro.js'
-import { character } from './roster.js'
+import { character, SEAT_COLORS } from './roster.js'
 
 // One unlit pass per shape. All of a runner's articulated parts share
 // one material and the opaque track still occludes the whole silhouette.
@@ -14,13 +15,11 @@ function silhouette() {
     depthWrite: false,
     uniforms: {
       alpha: { value: 0.34 },
-      colors: { value: Array.from({ length: 4 }, () => new T.Color()) },
-      suits: { value: Array.from({ length: 4 }, () => new T.Color()) },
+      colors: { value: SEAT_COLORS.map((hex) => new T.Color(hex)) },
       flash: { value: 1 },
     },
     vertexShader: `
       uniform vec3 colors[4];
-      uniform vec3 suits[4];
       varying vec3 tint;
       varying float age;
       varying float edge;
@@ -30,7 +29,7 @@ function silhouette() {
         vec3 n=normalize(normalMatrix*b*(normal/vec3(dot(b[0],b[0]),dot(b[1],b[1]),dot(b[2],b[2]))));
         vec4 p=modelViewMatrix*instanceMatrix*vec4(position,1.);
         edge=pow(1.-clamp(dot(n,normalize(-p.xyz)),0.,1.),2.);
-        tint=mix(suits[int(instanceColor.x)],colors[int(instanceColor.x)],.38+.62*edge);
+        tint=colors[int(instanceColor.x)];
         light=.32+.17*n.y+.63*instanceColor.y;
         age=instanceColor.z;
         gl_Position=projectionMatrix*p;
@@ -165,9 +164,7 @@ export function rivals(scene, canvas) {
         s.rig.root.visible = true
         tag.textContent = p.id + ' · ' + (p.name || profile.name)
         s.half = Math.min(53, Math.max(34, tag.textContent.length * 3.8 + 6))
-        tag.style.setProperty('--seat', profile.swatch)
-        material.uniforms.colors.value[i].set(profile.swatch)
-        material.uniforms.suits.value[i].set(s.outfit ? s.rig.profile.coat : profile.swatch)
+        tag.style.setProperty('--seat', SEAT_COLORS[i])
       }
       const stride =
         (game && p.progress != null && tick > 0
@@ -181,22 +178,20 @@ export function rivals(scene, canvas) {
       m.pace = pace
       m.dt = dt
       m.resetPose = fresh
-      // Stagger the silhouettes inside their actual lanes. Give the
+      // Stagger only in depth, never across the rails. Give the
       // outside rail more depth in portrait to keep it in the frustum.
       const slot = (i - seat + 4) % 4
       const dx = m.x - camera.position.x
-      const side = slot === 1 ? -0.81 : slot === 2 ? 0.81 : 0
-      const lateral = side - T.MathUtils.clamp(dx, -1, 1) * 0.22
       const stagger =
         (slot === 3 ? 6.3 : slot === 2 ? 3.75 : 2.7) +
         0.38 * Math.sin(tick * 0.052 + i * 2) -
         m.stumble * 0.65
       const width = camera.aspect * Math.tan((camera.fov * Math.PI) / 360)
-      const depth = Math.max(stagger, (Math.abs(dx + lateral) + 0.33) / width - camera.position.z)
+      const depth = Math.max(stagger, (Math.abs(dx) + 0.33) / width - camera.position.z)
       const pos = s.rig.root.position
-      pos.x = m.x + (s.side = fresh ? lateral : T.MathUtils.damp(s.side, lateral, 8, dt))
+      pos.x = m.x
       pos.z = fresh ? -depth : T.MathUtils.damp(pos.z, -depth, depth > -pos.z ? 16 : 6, dt)
-      pos.y = 0.08 + m.height + m.hop + m.roof
+      pos.y = GROUND_Y + m.height + m.hop + m.roof
       s.age = p.out ? Math.min(1, m.endTime / 0.52) : 0
       s.rig.pose(stride, m.bank, m.jump, m.slide, m, 0)
       if (tag.hidden !== p.out) tag.hidden = p.out

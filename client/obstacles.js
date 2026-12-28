@@ -1,3 +1,4 @@
+import { LANE_CENTERS, LANE_WIDTH } from './lanes.js'
 import * as T from './vendor/three.module.min.js'
 import { paint, luminous, metricUV } from './textures.js'
 
@@ -236,7 +237,7 @@ export function obstacles(scene, m) {
     add('w', glow, s * 0.86, 2, 0.129, 0.83, 0.83, 1, 0, 0, plane, 0xff7707, s)
     for (let y of [0.54, 1.42]) add('w', m.steel, s * 0.96, y, 0.301, 0.072, 0.072, 0.036, 0, 0, bolt)
   }
-  add('b', m.beam, 0, 1.72, 0, 2.4, 1.23, 0.48, 0, 0, panel)
+  add('b', m.beam, 0, 1.72, 0, LANE_WIDTH, 1.23, 0.48, 0, 0, panel)
   add('b', arrow, 0, 1.73, 0.25, 0.78, 0.62, 1, 0, 0, plane)
   for (let y of [0.54, 1.42]) {
     add('w', iron, 0, y, 0.064, 2.286, 0.705, 0.38)
@@ -462,7 +463,7 @@ export function obstacles(scene, m) {
   const zones = [0x30ffe6, 0xffffff, 0xffae00].map((hex, i) => {
     const tint = new T.Color(hex)
     tint.g *= -1
-    pose.position.set((i - 1) * 2.4, 0.09, -9)
+    pose.position.set(LANE_CENTERS[i], 0.09, -9)
     pose.scale.set(2.26, 21, 1)
     pose.rotation.set(-Math.PI / 2, 0, 0)
     pose.updateMatrix()
@@ -488,8 +489,11 @@ export function obstacles(scene, m) {
       const train = row.variant === 'roof'
       if (z > 15) continue
       for (let lane = 0; lane < 3; lane++) {
-        const x = (lane - 1) * 2.4
+        const x = LANE_CENTERS[lane]
         let h = row.pattern[lane]
+        // Cut away the passed coach in the camera lane when the runner
+        // drops between cars. Keep the deck under a continuing roof jump.
+        if (train && z > 0 && lane === p?.lane && p.roofLane !== lane) continue
         if (train && row.ramp === lane) stamp('roof', x, 0, z)
         if (h === '.') continue
         if (
@@ -517,7 +521,11 @@ export function obstacles(scene, m) {
           if (pickup.tick <= t || pickup.z - d >= 68) continue
           const power = pickup.kind !== 'coin'
           const pull = !power && p?.power === 'magnet' ? Math.max(0, 1 - (pickup.z - d) / 14) : 0
-          const x = (pickup.lane - 1 + pull * pull * (p?.lane - pickup.lane || 0)) * 2.4
+          const x = T.MathUtils.lerp(
+            LANE_CENTERS[pickup.lane],
+            LANE_CENTERS[p?.lane ?? pickup.lane],
+            pull * pull,
+          )
           const height =
             pickup.y +
             (power ? 0.126 * Math.sin(t * 0.17) : 0.048 * Math.sin(t * 0.17 + j)) +
@@ -535,7 +543,7 @@ export function obstacles(scene, m) {
       const h = row.pattern[row.token]
       stamp(
         'kite',
-        (row.token - 1) * 2.4,
+        LANE_CENTERS[row.token],
         train ? 3.43 : h === 'c' ? 2.08 : h === 'b' ? 0.53 : 1.1,
         z + 0.71,
         Math.sin(t * 0.112) * 0.57,
