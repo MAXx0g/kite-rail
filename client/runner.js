@@ -61,10 +61,8 @@ const dark = cloth(0x15172a),
   hair = cloth(0x1b111b)
 const red = new T.MeshBasicMaterial({ color: 0xff3830 }),
   blue = new T.MeshBasicMaterial({ color: 0x29faff })
-const coats = [0, 0xf65122, 0x363196, 0x101d37, 0xffb90d, 0x111325]
-const trimColors = [0, 0xffbd54, 0xffb672, 0x0bffe4, 0xfff1ad, 0x90a4ff]
 export function lookKey(id, gear) {
-  return id + ':' + (gear?.outfit || 0) + ':' + (gear?.hat || 0)
+  return id + ':' + (gear?.hat || 0)
 }
 // Static instance red is linear [0,1]. Even-numbered offsets encode
 // fabric, metal, reflector and lens. Bit 3 switches to a round part.
@@ -77,24 +75,29 @@ function shapeProgram(shader) {
 }
 const actorDepth = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking })
 actorDepth.onBeforeCompile = shapeProgram
-function actorMaterial(cop) {
+export { actorDepth }
+export function actorMaterial(cop) {
   const mat = luminous(0xffffff, cop ? 2.5 : 0.56)
   Object.assign(mat, weave(), { roughness: 0.88, metalness: 0.23 })
+  const aura = (mat.userData.aura = { value: new T.Color(0) })
   mat.onBeforeCompile = (shader) => {
+    shader.uniforms.aura = aura
     shader.uniforms.retro = { value: new T.Color(0x819aa1) }
     shapeProgram(shader)
     shader.vertexShader =
-      'flat varying float finishId;\n' +
+      'flat varying float finishId,patrolPart;\n' +
       shader.vertexShader.replace(
         '#include <color_vertex>',
         `#include <color_vertex>
       float code = floor(instanceColor.r * 0.5);
       finishId = mod(code, 4.);
+      patrolPart=step(1.5,vColor.g);
+      if(patrolPart>.5)vColor.g-=2.;
       vColor.r -= code * 2.;
-      if(vColor.g > 1.5) { vColor.g -= 2.; finishId += 4.; }`,
+      if(patrolPart>.5 && finishId==3.) finishId=7.;`,
       )
     shader.fragmentShader =
-      'flat varying float finishId;\nuniform vec3 retro;\n' +
+      'flat varying float finishId,patrolPart;\nuniform vec3 retro,aura;\n' +
       shader.fragmentShader
         .replace(
           '#include <map_fragment>',
@@ -133,34 +136,44 @@ function actorMaterial(cop) {
           '#include <opaque_fragment>',
           `if (finishId == 0.) {
         float edge=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),3.);
-        outgoingLight+=edge*vec3(.76,.25,.047)*(.36+.38*normal.y);
+        vec3 worldN=inverseTransformDirection(normal,viewMatrix);
+        float horizon=smoothstep(-.68,.54,dot(worldN,normalize(vec3(-.32,.61,-.79))));
+        outgoingLight+=edge*(vec3(1.35,.52,.19)*horizon+vec3(.04,.075,.14));
+        outgoingLight+=(1.-patrolPart)*aura*(edge*1.45+.09*max(0.,-worldN.y));
       }
       #include <opaque_fragment>`,
         )
   }
   return mat
 }
-export function runner(cop = false, id = defaultId, submitGhost = null, gear = null, replay = false, patrol = null) {
+export function runner(
+  cop = false,
+  id = defaultId,
+  submitGhost = null,
+  gear = null,
+  replay = false,
+  patrol = null,
+  squad = false,
+) {
   const root = new T.Group(),
     hips = new T.Group(),
     body = new T.Group()
   const groups = []
   hips.add(body)
-  const packed = !submitGhost && !replay
-  const suit = packed ? actorMaterial(cop) : null
+  const packed = (!submitGhost || squad) && !replay
+  const suit = packed && !squad ? actorMaterial(cop) : null
   const chrome = cloth(0xdde9ff),
     reflector = cloth(0xe6fbff)
-  const outfit = gear?.outfit || 0,
-    hat = gear?.hat || 0
-  const base = character(id)
-  const profile = outfit ? { ...base, coat: coats[outfit], accent: trimColors[outfit] } : base
+  // Only headgear alters the mesh. Legacy clothing stays in saved profiles.
+  const hat = gear?.hat || 0
+  const profile = character(id)
   const coat = cloth(cop ? 0x233d73 : profile.coat)
   const lime = new T.MeshBasicMaterial({ color: profile.accent })
   const cap = hat === 1 || (!hat && id === 'kabir'),
-    scarfed = !outfit && id === 'riya',
-    hood = outfit === 1 || (!outfit && id === 'aarav'),
+    scarfed = id === 'riya',
+    hood = id === 'aarav',
     phones = !hat && id === 'zoya',
-    festival = outfit === 2 || (!outfit && id === 'dev')
+    festival = id === 'dev'
   const trim = scarfed ? red : lime
   let hoodPiece, head
   function part(parent, geo, mat, x, y, z, w = 1, h = 1, d = 1) {
@@ -170,6 +183,7 @@ export function runner(cop = false, id = defaultId, submitGhost = null, gear = n
     // of a translucent model. Preserve joint anchors and main silhouettes.
     if (
       submitGhost &&
+      !squad &&
       (Math.max(w, h, d) < 0.115 || Math.min(w, h, d) < 0.028) &&
       !(parent === head && hat && Math.max(w, h, d) > 0.08)
     )
@@ -324,21 +338,6 @@ export function runner(cop = false, id = defaultId, submitGhost = null, gear = n
         )
       }
     }
-    if (outfit === 1) {
-      part(body, ball, coat, 0, 0.69, 0.132, 0.29, 0.227, 0.21)
-      part(body, ball, trim, 0, 0.65, 0.147, 0.302, 0.063, 0.211)
-    }
-    if (outfit >= 3) {
-      for (const s of [-1, 1]) {
-        part(body, block, trim, s * 0.115, 0.464, -0.173, 0.053, 0.429, 0.036).rotation.z =
-          -s * (outfit === 4 ? 0.48 : 0.19)
-        part(body, block, trim, s * 0.147, 0.506, 0.162, 0.06, 0.339, 0.038).rotation.z = s * 0.42
-      }
-      if (outfit === 3) part(body, block, dark, 0, 0.435, -0.186, 0.398, 0.172, 0.064)
-      if (outfit === 4)
-        for (let j = 0; j < 4; j++)
-          part(body, block, chrome, 0, 0.351 - 0.058 * j, -0.198, 0.043, 0.043, 0.023).rotation.z = 0.785
-    }
     if (cap) {
       part(head, ball, coat, 0, 0.157, 0.03, 0.218, 0.147, 0.224)
       part(head, ball, dark, 0, 0.091, 0.223, 0.194, 0.023, 0.168)
@@ -420,8 +419,6 @@ export function runner(cop = false, id = defaultId, submitGhost = null, gear = n
   const legs = []
   for (const side of [-1, 1]) {
     const leg = joint(hips, (cop ? 0.121 : 0.105) * side, 0, 0)
-    if (outfit === 3 || outfit === 5)
-      part(leg, block, trim, 0.111 * side, -0.219, 0, 0.032, 0.357, 0.053)
     part(leg, limb, dark, 0, -0.22, 0, 0.229, 0.29, 0.245)
     part(leg, block, coat, 0.106 * side, -0.21, 0, 0.017, 0.22, 0.064)
     if (cop) {
@@ -474,9 +471,6 @@ export function runner(cop = false, id = defaultId, submitGhost = null, gear = n
       }
     }
     const arm = joint(body, 0.297 * side, 0.565, 0)
-    if (outfit === 5)
-      for (const a of [-1, 1])
-        part(arm, block, trim, 0.084 * side, -0.155, a * 0.032, 0.04, 0.257, 0.027)
     part(arm, limb, !cop && cap ? white : coat, 0, -0.155, 0, 0.18, 0.238, 0.18)
     if (cop) {
       part(arm, ball, dark, side * 0.036, -0.036, 0, 0.114, 0.108, 0.131)
@@ -517,8 +511,7 @@ export function runner(cop = false, id = defaultId, submitGhost = null, gear = n
         const colors = peer.instanceColor.array
         for (let i = 0; i < peer.count; i++) {
           const color = new T.Color().fromArray(colors, i * 3)
-          // Only emissive lenses need the patrol's stronger lamp intensity.
-          if (Math.floor(color.r / 2) % 4 === 3) color.g += 2
+          color.g += 2
           draw.setColorAt(i + draw.count, color)
         }
       }
@@ -551,6 +544,7 @@ export function runner(cop = false, id = defaultId, submitGhost = null, gear = n
   let posed = false
   return {
     root,
+    suit,
     legs,
     neck,
     profile,
@@ -810,12 +804,7 @@ export function wardrobe(patrol) {
   let active
   function select(id, gear) {
     const actual = character(id).id
-    if (
-      active?.profile.id === actual &&
-      active.outfit === (gear?.outfit || 0) &&
-      active.hat === (gear?.hat || 0)
-    )
-      return active
+    if (active?.profile.id === actual && active.hat === (gear?.hat || 0)) return active
     const key = lookKey(actual, gear)
     if (active) active.root.visible = false
     if (!models.has(key)) {
@@ -828,7 +817,6 @@ export function wardrobe(patrol) {
         models.delete(oldest)
       }
       const model = runner(false, actual, null, gear, false, patrol)
-      model.outfit = gear?.outfit || 0
       model.hat = gear?.hat || 0
       root.add(model.root)
       models.set(key, model)

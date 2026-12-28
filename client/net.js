@@ -61,7 +61,8 @@ export class Local {
     }
   }
   frame(now, afterTick) {
-    const tick = (now - this.start) / 50
+    // Keep an exact 50 ms boundary after subtracting fractional timer origins.
+    const tick = (now - this.start) / 50 + 1e-9
     const s = this.game.state
     while (s.tick < Math.floor(tick) && !s.over) {
       step(this.game, this.mode === 'bot' || this.mode === 'rush')

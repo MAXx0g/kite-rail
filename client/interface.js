@@ -79,6 +79,7 @@ export function dismiss() {
   opener = null
 }
 export function seats(room, index, id, bots, capacity, name, preview) {
+  const members = []
   const list = $('seats')
   list.style.gridTemplateColumns = 'repeat(' + capacity + ',minmax(0,1fr))'
   while (list.children.length > capacity) list.lastElementChild.remove()
@@ -108,7 +109,19 @@ export function seats(room, index, id, bots, capacity, name, preview) {
     )
     seat.onclick = () => preview(i, runner, s)
     if (!seat.isConnected) $('seats').append(seat)
+    if (runner && (you || bots || s?.online || s?.bot)) {
+      members.push({
+        seat: i,
+        presenceId: you ? 'local' : s?.presenceId || tag + i,
+        id: runner,
+        name: seat.querySelector('b').textContent,
+        role: you ? 'YOU' : tag === 'BOT' ? 'BOT' : i === room?.hostIndex ? 'HOST' : 'FRIEND',
+        ready: !!ready,
+        gear: s?.gear,
+      })
+    }
   }
+  return members.sort((a, b) => Number(b.seat === index) - Number(a.seat === index))
 }
 export function timeline(s, index, live) {
   const end = Math.max(1, s.tick)

@@ -329,6 +329,7 @@ function measure() {
   layout.x = box.left + box.width * 0.5
   layout.y = box.top + box.height * 0.5
   layout.height = box.height
+  layout.width = box.width
 }
 new ResizeObserver(measure).observe($('modelArea'))
 function identity() {
@@ -471,12 +472,20 @@ function dock() {
   label('capacityLabel', capacity + 'P room')
   $('share').querySelector('svg').style.display = room ? '' : 'none'
   $('seats').setAttribute('aria-label', 'Runner seats')
-  seats(room, client?.index || 0, choice, bots, capacity, account.data.name, (index, id, s) => {
-    if (index === (client?.index || 0))
-      return isReady ? notice('Undo ready to edit your name.') : $('editName').click()
-    if (!id) return $('share').click()
-    inspect(id, s)
-  })
+  const members = seats(
+    room,
+    client?.index || 0,
+    choice,
+    bots,
+    capacity,
+    account.data.name,
+    (index, id, s) => {
+      if (index === (client?.index || 0))
+        return isReady ? notice('Undo ready to edit your name.') : $('editName').click()
+      if (!id) return $('share').click()
+      inspect(id, s)
+    },
+  )
   $('editName').disabled = $('store').disabled = isReady
   $('prev').disabled = $('nextRunner').disabled = isReady
   $('vote').disabled = !canVote()
@@ -494,6 +503,8 @@ function dock() {
   )
   $('bot').disabled = loading || (!room && manualRoom)
   const multi = competitive(selected)
+  layout.members = multi ? members : []
+  $('home').classList.toggle('crew', layout.members.length > 1)
   $('modePicker').disabled = isReady || joining
   $('difficulty').disabled = !canVote() || joining
   label('modeName', names[selected])
@@ -877,9 +888,9 @@ function toast(msg, t, duration = 34, red = false) {
 }
 const powers = {
   surge: ['Surge', '#ff9759', 100],
-  spring: ['Spring', '#88fda1', 160],
-  magnet: ['Magnet', '#ff9aff', 160],
-  shield: ['Shield', '#ffce53', 0],
+  spring: ['Spring', '#70efff', 160],
+  magnet: ['Magnet', '#ffcf54', 160],
+  shield: ['Shield', '#9abcff', 0],
 }
 function hideIf(id, value) {
   const el = $(id)
@@ -1258,15 +1269,16 @@ function consumeInput(state, tick, now) {
     client.input(d, now)
     sound(d)
     if (d === 'left' || d === 'right') vibrate('dodge')
-    if (first && ++clicks === 2) requestAnimationFrame(() => {
-      if (mode !== 'game' || clicks < 2) return
-      save('kr.trained', 'yes')
-      $('hints').style.opacity = 0
-      setTimeout(() => {
-        first = false
-        $('hints').hidden = true
-      }, 250)
-    })
+    if (first && ++clicks === 2)
+      requestAnimationFrame(() => {
+        if (mode !== 'game' || clicks < 2) return
+        save('kr.trained', 'yes')
+        $('hints').style.opacity = 0
+        setTimeout(() => {
+          first = false
+          $('hints').hidden = true
+        }, 250)
+      })
   }
 }
 function run(now) {
@@ -1347,7 +1359,8 @@ function intent(d) {
 }
 function swipe(e) {
   if (!touch || touch.id !== e.pointerId) return
-  const x = touch.x, y = touch.y
+  const x = touch.x,
+    y = touch.y
   const d = drag(touch, e.clientX, e.clientY)
   if (!d) return
   if (touch.stage) {
@@ -1356,18 +1369,19 @@ function swipe(e) {
     return
   }
   intent(d)
-  if (!opts.reduce) requestAnimationFrame(() => {
-    const circle = $('ripple')
-    circle.style.left = x + 'px'
-    circle.style.top = y + 'px'
-    circle.animate(
-      [
-        { opacity: 0.68, transform: 'scale(.25)' },
-        { opacity: 0, transform: 'scale(1.32)' },
-      ],
-      180,
-    )
-  })
+  if (!opts.reduce)
+    requestAnimationFrame(() => {
+      const circle = $('ripple')
+      circle.style.left = x + 'px'
+      circle.style.top = y + 'px'
+      circle.animate(
+        [
+          { opacity: 0.68, transform: 'scale(.25)' },
+          { opacity: 0, transform: 'scale(1.32)' },
+        ],
+        180,
+      )
+    })
 }
 document.addEventListener('pointerdown', (e) => {
   unlock()

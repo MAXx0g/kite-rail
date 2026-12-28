@@ -15,7 +15,7 @@ export function finish(renderer) {
     glare: { value: pong.texture },
     pixel: { value: new T.Vector2() },
     stride: { value: new T.Vector2() },
-    threshold: { value: hdr ? 1.24 : 0.85 },
+    threshold: { value: hdr ? 1.96 : 0.91 },
     night: { value: 0 },
     velocity: { value: 0 },
     strength: { value: 0 },
@@ -41,7 +41,7 @@ export function finish(renderer) {
   const blur = pass(`
  vec3 tap(float offset){
   vec3 c=texture2D(source,v+offset*stride).rgb;
-  float high=max(c.r,max(c.g,c.b));
+  float high=dot(c,vec3(.27,.62,.11));
   if(stride.x>0.) c=min(c,vec3(6.))*smoothstep(threshold*.8,threshold*1.6,high);
   return c;
  }
@@ -110,7 +110,7 @@ export function finish(renderer) {
       renderer.render(blur, camera)
     }
     uniforms.source.value = frame.texture
-    uniforms.strength.value = level ? (hdr ? 0.115 : 0.12) : 0
+    uniforms.strength.value = level ? (hdr ? 0.087 : 0.098) : 0
     uniforms.night.value = night
     uniforms.velocity.value = level ? velocity : 0
     renderer.setRenderTarget(null)

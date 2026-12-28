@@ -10,6 +10,7 @@ import { distance } from './course.js'
 import { sudden } from './rules.js'
 import { replayTick } from './records.js'
 import { obstacles } from './obstacles.js'
+import { squad } from './squad.js'
 import { environment } from './atmosphere.js'
 import { effects } from './effects.js'
 import { presence, lantern } from './presence.js'
@@ -30,7 +31,7 @@ export function createScene(canvas, initial = 1) {
   renderer.shadowMap.type = T.PCFSoftShadowMap
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(62, 1, 0.1, 360)
-  scene.fog = new T.FogExp2(0xdf8371, 0.0132)
+  scene.fog = new T.FogExp2(0xcd8592, 0.0148)
   environment(renderer, scene)
   const display = finish(renderer)
   const sun = new T.DirectionalLight(0xffb361, 4.16)
@@ -39,7 +40,7 @@ export function createScene(canvas, initial = 1) {
   sun.shadow.normalBias = 0.018
   sun.shadow.bias = -0.00032
   const siren = new T.PointLight(0xff0022, 0, 8, 2)
-  scene.add(siren, sun, sun.target, new T.HemisphereLight(0xc8dbff, 0x967aab, 1.42))
+  scene.add(siren, sun, sun.target, new T.HemisphereLight(0xa39ade, 0x5eaeb5, 1.57))
   const m = materials(),
     world = bridge(scene, m),
     hazards = obstacles(scene, m)
@@ -49,17 +50,17 @@ export function createScene(canvas, initial = 1) {
     motion = new Motion()
   hero.select()
   scene.add(hero.root, cop.root)
-  const dusk = new T.Color(0xdf8371),
+  const dusk = new T.Color(0xcd8592),
     midnight = new T.Color(0x393357)
-  const warm = new T.Color(0xffb361),
+  const warm = new T.Color(0xffae73),
     cool = new T.Color(0x9995ff)
   let lastNight = -1
   function lighting(night) {
     if (lastNight === night) return
     lastNight = night
-    renderer.toneMappingExposure = 1.09 + 0.055 * night
-    scene.environmentIntensity = 1.02 - 0.32 * night
-    sun.intensity = 4.16 - 2.5 * night
+    renderer.toneMappingExposure = 1.01 + 0.08 * night
+    scene.environmentIntensity = 0.91 - 0.26 * night
+    sun.intensity = 4.45 - 2.91 * night
     sun.color.copy(warm).lerp(cool, night)
     scene.fog.color.copy(dusk).lerp(midnight, night)
   }
@@ -119,7 +120,8 @@ export function createScene(canvas, initial = 1) {
   }
   cop.root.visible = false
   const animateEffects = effects(scene, hero, cop)
-  const glints = presence(scene),
+  const glints = presence(scene, animateEffects.contact),
+    party = squad(scene, animateEffects.contact, glints),
     beam = lantern(scene)
   const collar = new T.Vector3(),
     targetLight = new T.Vector3()
@@ -268,19 +270,23 @@ export function createScene(canvas, initial = 1) {
     lighting(0)
     if (ghost) ghost.root.visible = false
     const model = hero.select(id, gear)
-    hero.root.position.set(LANE_CENTERS[1], GROUND_Y, 0)
+    const group = party.arrange(layout, now * 0.001, preview)
+    hero.root.position.set(group.x, GROUND_Y, 0)
+    ring.position.x = group.x
+    model.suit.userData.aura.value.setScalar(0)
     sun.target.position.set(0, 0, 0)
     sun.position.set(-6.8, 7.7, -25)
     const age = (now - switched) * 0.001
     idle.emote = age >= 0 && age < 0.8 ? Math.sin((age * Math.PI) / 0.8) : 0
+    idle.emote = Math.max(idle.emote, group.cheer)
     hero.root.rotation.y = preview
       ? Math.PI + now * 0.00083
-      : Math.PI + 0.33 + Math.sin(now * 0.00052) * 0.53 + idle.emote * 0.27
+      : Math.PI + 0.23 + Math.sin(now * 0.00052) * (group.count > 1 ? 0.2 : 0.53) + idle.emote * 0.27
     model.pose(now * 0.0027, 0, 0, 0, idle)
     cop.root.visible = false
     siren.position.set(-1.35, 2.53, 2.14)
     siren.color.setHex(0xffdfb5)
-    siren.intensity = 8.9
+    siren.intensity = 6.3
     hazards(null, 0, 0, 0)
     ring.visible = true
     ring.material.color.setHex(model.profile.accent)
@@ -301,11 +307,20 @@ export function createScene(canvas, initial = 1) {
     )
     const w = innerWidth,
       h = innerHeight
-    const z = (h * 2.34) / (Math.max(92, layout.height) * 2 * Math.tan(0.4))
+    const size = Math.max(92, layout.height - 36 * group.raise)
+    const z =
+      (h / (2 * Math.tan(0.4))) *
+      Math.max(2.34 / size, group.span / Math.max(155, (layout.width || w) - 104))
     camera.fov = (0.8 * 180) / Math.PI
-    camera.setViewOffset(w, h, w * 0.5 - layout.x, h * 0.5 - layout.y, w, h)
-    camera.position.set(-0.19 * z, 1.38, z)
-    camera.lookAt(0, 1.14, 0)
+    camera.setViewOffset(w, h, w * 0.5 - layout.x, h * 0.5 - layout.y - 17 * group.raise, w, h)
+    camera.position.set(
+      group.target + (-0.19 + 0.145 * group.raise) * z,
+      1.38 + Math.min(0.145 * z, 2.1) * group.raise,
+      z,
+    )
+    camera.lookAt(group.target, 1.14, 0)
+    party.draw(camera)
+    glints.end()
     origin.position.copy(camera.position)
     origin.fov = camera.fov
     origin.view ??= {}
@@ -413,14 +428,15 @@ export function createScene(canvas, initial = 1) {
     const trial = game.track.mode === 'trial',
       state = game.state
     const t = Math.max(0, tick),
-      progress = game.prediction && seat === game.localIndex && !busted
-        ? game.prediction.progress
-        : trial
-        ? state.progress +
-          Math.max(0, tick - state.tick) * (tick < state.slowUntil ? 0.64 : 1 + state.flow)
-        : state.tick < 0 || p.progress == null
-          ? t
-          : p.progress + (busted ? 0 : Math.max(0, tick - state.tick) * (p.rate || 1)),
+      progress =
+        game.prediction && seat === game.localIndex && !busted
+          ? game.prediction.progress
+          : trial
+            ? state.progress +
+              Math.max(0, tick - state.tick) * (tick < state.slowUntil ? 0.64 : 1 + state.flow)
+            : state.tick < 0 || p.progress == null
+              ? t
+              : p.progress + (busted ? 0 : Math.max(0, tick - state.tick) * (p.rate || 1)),
       d = trial ? Math.min(1000, distance(progress, game.track)) : distance(progress, game.track),
       phase = stridePhase(cinematic ? tick : t, d + pre)
     const night = game.track.mode === 'free' ? T.MathUtils.smoothstep(d, 350, 2100) : 0
@@ -440,9 +456,8 @@ export function createScene(canvas, initial = 1) {
     motion.emote = cinematic ? emote * (1 - cue.fade) : 0
     const rate =
       (distance(progress + 1, game.track) - distance(progress, game.track)) * 20 * (p.rate || 1)
-    const surge = p.power === 'surge'
     camLift = reset ? motion.roof : T.MathUtils.damp(camLift, motion.roof, 12, dt)
-    motion.trail = surge ? 3 : p.power === 'spring' ? 2 : p.gear?.trail || 0
+    motion.trail = p.gear?.trail || 0
     if (busted) {
       motion.endTime = outro
       motion.slide = motion.jump = motion.roll = motion.stumble = motion.bank = motion.compression = 0
@@ -455,7 +470,9 @@ export function createScene(canvas, initial = 1) {
     slide = motion.slide
     height = motion.height + motion.hop + (cinematic ? cue.hop * 0.21 : 0)
     const air = motion.jump
-    hero.root.position.set(x, GROUND_Y + height + motion.roof, 0)
+    const leave = cinematic ? ease(cue.time, 0, 0.6) : 1
+    hero.root.position.set(x + party.frame.x * (1 - leave), GROUND_Y + height + motion.roof, 0)
+    ring.position.x = hero.root.position.x
     if (mobile && quality === 2) {
       sun.target.position.set(x, motion.roof, 0)
       sun.position.set(x - 6.8, motion.roof + 7.7, -25)
@@ -537,7 +554,7 @@ export function createScene(canvas, initial = 1) {
       if (cue.time < 0.17) {
         siren.color.lerp(warmFill, 1 - w)
         siren.position.lerp(fillPos, 1 - w)
-        siren.intensity += 8.9 * (1 - w)
+        siren.intensity += 6.3 * (1 - w)
       }
     }
     if (reset) motion.kicked = false
@@ -555,7 +572,7 @@ export function createScene(canvas, initial = 1) {
       now * 0.001,
       quality,
       Math.max(slide, skid, graze),
-      p.tokens > tokens || newCoin || shattered,
+      p.tokens > tokens || newCoin || (shattered && p.power === 'surge'),
       motion.landed || kick || fallDust,
       reset,
       motion,
@@ -570,7 +587,9 @@ export function createScene(canvas, initial = 1) {
       // during side-on camera moves and retain the full Ultra frustum.
       !busted && camera.aspect <= (quality === 2 ? 0.5 : 9 / 16) && (!cinematic || cue.orbit === 1),
     )
-    hazards(route, progress, d + pre, next, p, tick)
+    if (ghost?.root.visible) animateEffects.contact(ghost.root.position, sample.roof, 0.63)
+    glints.begin(now * 0.001, tick, reset)
+    hazards(route, progress, d + pre, next, p, tick, glints)
     // Closed-form critical damping stays stable during uneven frame times.
     const follow = target * (camera.aspect < 0.8 ? 0.836 : 0.46),
       offset = camX - follow
@@ -615,25 +634,26 @@ export function createScene(canvas, initial = 1) {
       air * 2 +
       slide +
       1.65 * shake +
-      (reduce ? 0 : 7 * ease(p.rate || 1, 1, 1.38))
+      (reduce ? 0 : 4.2 * ease(p.rate || 1, 1, 1.38))
     if (cinematic && cue.orbit < 1) {
       const u = cue.orbit,
         v = 1 - u,
         sweep = reduce ? 0 : Math.sin(Math.PI * u)
       const framing = origin.view
-      const angle = -0.18776195 * v + sweep * 1.56
-      const radius = T.MathUtils.lerp(Math.hypot(origin.position.x, origin.position.z), 5.62, u)
+      const offset = party.frame.target
+      const angle = Math.atan2(origin.position.x - offset, origin.position.z) * v + sweep * 1.56
+      const radius = T.MathUtils.lerp(Math.hypot(origin.position.x - offset, origin.position.z), 5.62, u)
       const r = Math.min(
         T.MathUtils.lerp(radius, 3.59, sweep * sweep),
         3.66 / Math.max(0.01, Math.abs(Math.sin(angle))),
       )
       camera.position.set(
-        Math.sin(angle) * r,
-        1.38 * v + camera.position.y * u - 0.56 * sweep,
+        Math.sin(angle) * r + offset * v,
+        origin.position.y * v + camera.position.y * u - 0.56 * sweep,
         Math.cos(angle) * r,
       )
       camera.lookAt(
-        0,
+        offset * v,
         1.14 * v + (camera.position.y - Math.tan(-camera.rotation.x) * r) * u,
         0.42 * sweep * sweep,
       )
@@ -661,8 +681,8 @@ export function createScene(canvas, initial = 1) {
       camera.fov = T.MathUtils.lerp(camera.fov, 51, zoom)
     }
     camera.updateProjectionMatrix()
-    glints.begin(now * 0.001)
-    glints.add(p, hero.root.position)
+    if (cinematic || reset) party.draw(camera, leave)
+    glints.add(p, hero.root.position, actor, 1, motion)
     pack.update(
       camera,
       state.players,

@@ -277,9 +277,9 @@ export function obstacles(scene, m) {
     add('coin', emissive, 0, 0, side * 0.041, 0.188, 0.188, 0.012, Math.PI / 4, 0, cube, 0xfff490)
   add('coin', glow, 0, 0, 0, 0.92, 0.92, 1, 0, 0, plane, 0xffad19)
   for (const [name, tint] of Object.entries({
-    magnet: 0xf25cff,
-    shield: 0xffb313,
-    spring: 0x60ff75,
+    magnet: 0xffbd37,
+    shield: 0x76abff,
+    spring: 0x56efff,
     surge: 0xff6321,
   })) {
     add(name, glow, 0, 0, -0.05, 3.15, 3.15, 1, 0, 0, plane, tint)
@@ -469,7 +469,7 @@ export function obstacles(scene, m) {
     pose.updateMatrix()
     return { tint, matrix: pose.matrix.clone() }
   })
-  return (track, t, d, index, p, clock = t) => {
+  return (track, t, d, index, p, clock = t, glints) => {
     m.breakTrack?.(-1, 0)
     flash = t % 10 < 5 ? 1 : -1
     rotation.makeRotationX(t * 1.2)
@@ -531,6 +531,14 @@ export function obstacles(scene, m) {
             (power ? 0.126 * Math.sin(t * 0.17) : 0.048 * Math.sin(t * 0.17 + j)) +
             pull * (1 - pull) * 3.6 +
             pull * pull * ((p?.roof ?? 0) + 1 - pickup.y)
+          if (pull > 0)
+            glints?.coin(
+              x,
+              height,
+              (d - pickup.z) * (1 - pull * pull),
+              pull,
+              LANE_CENTERS[pickup.lane] - x,
+            )
           stamp(
             pickup.kind,
             x,

@@ -5,7 +5,7 @@ import { sound, fanfare } from './audio.js'
 
 export const account = wallet()
 export const preview = { id: '', gear: {}, layout: { x: 0, y: 0, height: 0 } }
-const categories = { outfit: 'Outfits', hat: 'Headgear', trail: 'Trails' }
+const categories = { hat: 'Hats & headgear', trail: 'Trails' }
 const coin = '<i class="coinIcon" aria-hidden="true"></i>'
 export function balance() {
   label('wallet', account.data.balance.toLocaleString())
@@ -88,8 +88,8 @@ export function setupLocker(choice, update) {
     input.select()
   }
   $('store').onclick = () => {
-    let type = 'outfit',
-      id = account.data.gear.outfit
+    let type = 'hat',
+      id = account.data.gear.hat
     sheet(
       'Store',
       '<div id="funds">' +
@@ -160,6 +160,8 @@ export function setupLocker(choice, update) {
       )
       b.dataset.type = key
     }
+    const daily = button('Daily rewards', () => $('daily').click(), '', $('catalog'))
+    daily.dataset.type = 'daily'
     const cycle = (d) => {
       id = (id + d + catalog[type].length) % catalog[type].length
       sound('switch', d)

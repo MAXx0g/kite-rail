@@ -2099,10 +2099,12 @@ body.preview #overlay {
 #panel #title {
   overflow-wrap: anywhere;
 }
-#panel[data-category='outfit'] {
-  --accentKite: #ff83a5;
-  --tone: #a70b56;
+#panel #catalog {
+  display: grid;
+  grid-template-columns: 1.45fr .78fr 1.22fr;
+  align-items: stretch;
 }
+#panel #catalog button { min-width: 0; font-size: clamp(11px,3vw,14px); line-height: 1.1; }
 #panel[data-category='hat'] {
   --accentKite: #62f3ff;
   --tone: #006b84;
@@ -2441,4 +2443,28 @@ button.primary:active:not(:disabled) {
   #watching {
     font-size: 13px;
   }
+}
+
+/* The formation labels stay inside the live camera's free stage. */
+.squadNames { position:absolute; inset:0; pointer-events:none; }
+.squadNames > div {
+  position:absolute; top:0; left:0;
+  text-align:center; line-height:1.16;
+  background: #240f2bea; color: #fff8ea;
+  border-radius: 9px;
+  border: 1px solid var(--team);
+  box-shadow: 0 2px 4px #30162c70;
+  padding:2px 3px;
+}
+.squadNames b { font-size:clamp(10px, 2.6vw, 13px); display:block; text-overflow:ellipsis; white-space:nowrap; overflow:hidden; }
+.squadNames small { display:block; font-size:9px; letter-spacing:.045em; color:var(--team); }
+.squadNames .ready small { color:#72ffb5 }
+#home.crew #modelArea { padding-inline:0 }
+#home.crew #modelArea .kit { width:46px; left:auto; right:auto; font-size:10px }
+#home.crew #modelArea :is(#daily,#store) { left:0 }
+#home.crew #modelArea :is(#wallet,#editName){ right:0 }
+#home.crew #wallet { min-width:44px; padding-inline:5px; font-size:12px }
+#home.crew .arrow { width:45px; height:45px }
+@media (orientation:landscape) {
+  #home.crew #showcase {width:100%}
 }

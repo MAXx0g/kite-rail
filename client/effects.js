@@ -1,6 +1,6 @@
 import * as T from './vendor/three.module.min.js'
-import { softSpot } from './obstacles.js'
 import { mesh } from './bridge.js'
+import { softSpot } from './obstacles.js'
 
 // Immutable particle IDs. A burst only changes its origin and start time.
 // Interleave the three emitters so a shorter draw range thins them equally.
@@ -216,16 +216,38 @@ export function effects(scene, hero, cop) {
     depthWrite: false,
     color: 0x0a0613,
   })
-  const ground = mesh(scene, new T.PlaneGeometry(), shade)
-  ground.rotation.x = -Math.PI / 2
+  // One depth-tested contact layer for the runner, guard and squad.
+  const ground = new T.InstancedMesh(new T.PlaneGeometry(), shade, 18)
+  const pad = new T.Object3D()
+  pad.rotation.x = -Math.PI / 2
+  ground.frustumCulled = false
+  ground.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  scene.add(ground)
+  function spot(x, y, z, w, h) {
+    pad.position.set(x, y + 0.084, z)
+    pad.scale.set(w, h, 1)
+    pad.updateMatrix()
+    ground.setMatrixAt(ground.count++, pad.matrix)
+  }
+  function contact(pos, roof = 0, shadow = 1, slide = 0) {
+    const s = shadow / (1 + Math.max(0, pos.y - roof) * 0.61)
+    spot(pos.x, roof, pos.z + 0.08, 1.34 * s, (1.51 + slide) * s)
+    if (pos.y - roof < 0.24) {
+      for (let side = -1; side <= 1; side += 2)
+        spot(pos.x + side * 0.205, roof, pos.z, 0.52 * s, 0.72 * s)
+    }
+    ground.instanceMatrix.needsUpdate = true
+  }
   const particles = showers(scene),
     tails = ribbons(scene, hero, cop)
-  return (delta, time, quality, slide, pickup, landing, reset, motion) => {
+  function animate(delta, time, quality, slide, pickup, landing, reset, motion) {
     const pos = hero.root.position
-    ground.position.set(pos.x, (motion?.roof || 0) + 0.083, 0.14)
-    ground.scale.set(1.35 + pos.y * 0.32, 1.77 + slide, 1)
-    shade.opacity = 0.86 / (1 + Math.max(0, pos.y - (motion?.roof || 0)))
+    ground.count = 0
+    contact(pos, motion?.roof || 0, 1, slide)
+    if (cop.root.visible) contact(cop.root.position, motion?.roof || 0)
     particles(pos, time, quality, slide, pickup, landing, reset, motion)
     tails(time, motion, reset)
   }
+  animate.contact = contact
+  return animate
 }

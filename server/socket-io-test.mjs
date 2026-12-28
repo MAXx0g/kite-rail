@@ -28,8 +28,13 @@ try {
   const host = await join({ type: 'create', mode: 'rush', difficulty: 'hard' })
   const request = { type: 'join', code: host.code }
   const guest = await join(request, 'polling')
+  const identities = waitFor(peers[0], (m) => m.type === 'room' && m.seats.filter(Boolean).length === 4)
   await join(request)
   await join(request)
+  const { seats } = await identities
+  assert.ok(seats.every((s) => s.presenceId && !s.token))
+  assert.equal(new Set(seats.map((s) => s.presenceId)).size, 4)
+  assert.notEqual(seats[0].presenceId, host.token)
   const starts = peers.map((socket) => waitFor(socket, (m) => m.type === 'state' && m.track))
   for (const peer of peers) peer.emit('rail', { type: 'ready', loaded: true })
   const matches = await Promise.all(starts)

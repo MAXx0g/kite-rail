@@ -23,8 +23,10 @@ function scenery(scene, batch) {
     const mat = new T.ShaderMaterial({
       fog: true,
       uniforms: {
-        ...T.UniformsUtils.clone(T.UniformsLib.fog), offsets: { value: offsets },
-        deckMap: {value: deckMap}, stainMap: {value: stainMap},
+        ...T.UniformsUtils.clone(T.UniformsLib.fog),
+        offsets: { value: offsets },
+        deckMap: { value: deckMap },
+        stainMap: { value: stainMap },
       },
       vertexShader: `
         varying vec2 tex;
@@ -143,7 +145,7 @@ export function riverfront(scene, g, m, batch, glow) {
     c.fillRect(0, 0, 128, 192)
     for (let j = 0; j < 6; j++)
       for (let i = 0; i < 6; i++) {
-        c.fillStyle = rng() < 0.56 ? '#08081a' : rng() < 0.68 ? '#ffb358' : '#81caff'
+        c.fillStyle = rng() < 0.56 ? '#08081a' : rng() < 0.68 ? '#ffac46' : j % 3 ? '#81caff' : '#ee528c'
         c.fillRect(4 + 21 * i, 7 + 32 * j, 13, 15)
       }
   })
@@ -448,7 +450,7 @@ function lampsAndHalos(scene, post, batch, glow) {
       add(s * 3.46, 4.39, z, 0.55, 0.29, 0.6)
     }),
   )
-  batch(lamps, luminous(0xffcf78, 4.1), (add) =>
+  batch(lamps, luminous(0xffbc62, 2.85), (add) =>
     pairs((s, z) => add(s * 3.46, 4.21, z, 0.46, 0.13, 0.49)),
   )
   // All light cones, glass cores, ground pools and distant glows share
@@ -499,7 +501,7 @@ function lampsAndHalos(scene, post, batch, glow) {
         if(style==0){
           float r=abs(v.x-.5)/(.06+.44*(1.-v.y));
           float density=(1.-smoothstep(.0,1.,r))*v.y*v.y*viewFade;
-          gl_FragColor=vec4(1.,.5,.11,.31*density);
+          gl_FragColor=vec4(1.,.5,.11,.15*density);
           return;
         }
         vec4 sampleGlow=texture2D(glow,v);
@@ -508,6 +510,8 @@ function lampsAndHalos(scene, post, batch, glow) {
           sampleGlow.a*=travel.w;
           sampleGlow+=vec4(2.1,1.35,.51,.33)*core;
         }
+        if(style==2) sampleGlow*=vec4(1.,.81,.6,.37);
+        if(style>=3) sampleGlow*=vec4(1.,.79,.56,.63);
         gl_FragColor=sampleGlow;
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -521,7 +525,7 @@ function lampsAndHalos(scene, post, batch, glow) {
       pairs((s, z) => add(s * 3.46, 2.1, z, 4, 4.16, 1))
       for (let z = 6; z > -96; z -= 6) for (let s of [-1, 1]) add(s * 4.045, 1.16, z, 1.23, 1.23, 1)
       pairs((s, z) => {
-        add(s * 3.46, 4.21, z + 0.25, 3.3, 3.3, 1)
+        add(s * 3.46, 4.21, z + 0.25, 1.72, 1.72, 1)
         add(s * 3.41, 0.083, z, 3.2, 6, 1, -Math.PI / 2)
       })
       for (let z = 10; z > -108; z -= 6)
@@ -534,7 +538,7 @@ function lampsAndHalos(scene, post, batch, glow) {
   // Only the nearest pair overlaps the playable deck. Fade at handover
   // so the two physical lights can be recycled without a visible jump.
   const pair = [-1, 1].map((s) => {
-    const light = new T.PointLight(0xffad53, 0, 11, 2)
+    const light = new T.PointLight(0xffa14a, 0, 12, 2)
     light.position.set(s * 3.46, 4.09, 0)
     scene.add(light)
     return light
@@ -543,7 +547,7 @@ function lampsAndHalos(scene, post, batch, glow) {
     const z = ((d + 15) % 30) - 15
     for (let i = 0; i < 2; i++) {
       pair[i].position.z = z
-      pair[i].intensity = (quality === 0 ? 16 : 31) * (1 - T.MathUtils.smoothstep(Math.abs(z), 8, 15))
+      pair[i].intensity = (quality === 0 ? 15 : 24) * (1 - T.MathUtils.smoothstep(Math.abs(z), 8, 15))
     }
     lamps.position.z = d % 30
     values.set(d % 30, d % 12, Math.sin(d * 0.011) * 4.6, 0.74 + 0.26 * night)

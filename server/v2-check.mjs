@@ -37,15 +37,21 @@ try {
   assert.ok(await page.locator('#claim').isDisabled())
   await close()
   await tap('#store')
-  await page.locator('#catalog button').nth(1).tap()
+  assert.deepEqual(await page.locator('#catalog button').allTextContents(), [
+    'Hats & headgear',
+    'Trails',
+    'Daily rewards',
+  ])
+  await page.locator('#catalog [data-type=hat]').tap()
   await tap('#newer')
   await shot('store')
   await tap('#buy')
   assert.equal(await page.innerText('#buy').then((t) => t.toLowerCase()), 'equipped')
-  await page.locator('#catalog button').nth(0).tap()
-  await tap('#newer')
-  await shot('outfit')
-  await page.locator('#catalog button').nth(2).tap()
+  await page.locator('#catalog [data-type=daily]').tap()
+  await page.locator('#calendar').waitFor()
+  await close()
+  await tap('#store')
+  await page.locator('#catalog [data-type=trail]').tap()
   await tap('#newer')
   await shot('trail')
   await tap('#closeStore')

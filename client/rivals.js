@@ -145,13 +145,11 @@ export function rivals(scene, canvas) {
         fresh ||
         s.id !== p.runnerId ||
         s.name !== p.name ||
-        s.outfit !== p.gear?.outfit ||
         s.hat !== p.gear?.hat
       ) {
         drop(s)
         s.id = p.runnerId
         s.name = p.name
-        s.outfit = p.gear?.outfit
         s.hat = p.gear?.hat
         const profile = character(s.id)
         const key = lookKey(profile.id, p.gear)
@@ -202,7 +200,7 @@ export function rivals(scene, canvas) {
       s.rig.pose(stride, m.bank, m.jump, m.slide, m, 0)
       if (tag.hidden !== p.out) tag.hidden = p.out
       if (p.out) continue
-      glints?.add(p, pos, s.rig, material.opacity * 1.75)
+      glints?.add(p, pos, s.rig, material.opacity * 1.25,m)
       point.set(pos.x, pos.y + 2.09 - m.slide * 1.05, pos.z).project(camera)
       const tx = T.MathUtils.clamp((point.x + 1) * innerWidth * 0.5, s.half, innerWidth - s.half)
       let ty = Math.max(90, (1 - point.y) * innerHeight * 0.5)

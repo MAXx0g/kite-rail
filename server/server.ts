@@ -18,6 +18,7 @@ type Seat = {
   name: string
   gear: ReturnType<typeof cleanGear>
   token: string
+  presenceId: string
   ws: Peer | null
   ready: boolean
   until: number
@@ -155,7 +156,10 @@ function lobby(r: Room) {
     fillBots: r.fillBots,
     bots: botPreviews(r),
     seats: r.seats.map((s) =>
-      s ? { online: !!s.ws, ready: s.ready, runnerId: s.runnerId, name: s.name, gear: s.gear } : null,
+      s ? {
+        presenceId: s.presenceId,
+        online: !!s.ws, ready: s.ready, runnerId: s.runnerId, name: s.name, gear: s.gear,
+      } : null,
     ),
   })
 }
@@ -319,6 +323,8 @@ function accept(ws: Peer) {
           ws,
           ...appearance(m),
           token: randomUUID(),
+          // Public lobby identity survives seat compaction. Never expose the reconnect token.
+          presenceId: randomUUID(),
           ready: false,
           until: 0,
           last: -100,
