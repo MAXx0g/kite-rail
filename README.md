@@ -48,7 +48,7 @@ On the computer, open http://localhost:8080. On phones connected to the same net
 
 In Knockout and Rush, the solid runner is the one to watch. Translucent rivals can pass through you. Each seat has its own hazards and kites, so a rival may jump on a clear lane. A pulsing red name means the patrol is chasing that runner. Settings → Rival ghosts lets you choose On, Subtle or Off. This preference leaves the Time Trials personal best replay alone.
 
-After capture the reason appears at the top for 2.5 seconds. The spectator controls sit at the bottom above the phone's safe area. Switching changes the solid runner, visible obstacles, pickups, power timer and signature color dot together. Spacing between runners helps keep all three lanes readable on narrow displays. It has no effect on ranking.
+After capture the reason appears at the top for 2.5 seconds. The spectator controls sit at the bottom above the phone's safe area. Switching changes the solid runner, visible obstacles, pickups, power timer and signature color dot together. All seats start together in the middle lane at GO. Ghost depth and live standings use metres from the same simulation tick. Seat letters break equal-distance ties. A normal hit in Knockout slows the runner to 60% pace for eight ticks (0.4 seconds). The lost ground persists. Overlapping ghosts fade to keep the runner visible.
 
 ### Production hosting
 
@@ -69,9 +69,13 @@ The first hit in Knockout brings patrol close for eight seconds. Another hit whi
 
 Jump striped rails and broken sleepers. Slide under gantries. Read each lane of a split gate separately. Avoid freight cars or take a marked ramp for a rooftop coin line. Jump between roof segments or drop to the rails. Dodge oncoming trolleys sideways.
 
-**Kite Surge** smashes hazards for five seconds and eases back to normal speed. **Spring Kicks** boosts jumps for eight seconds and can clear high walls. **Coin Magnet** collects across all lanes for eight seconds. **Kite Shield** absorbs one hit. Picking up another power replaces the previous effect. Time Trials allow the magnet to keep sprint timing comparable.
+**Kite Surge** smashes hazards for five seconds and eases back to normal speed. **Spring Kicks** boosts jumps for eight seconds and can clear high walls. **Coin Magnet** collects across all lanes for eight seconds. **Kite Shield** absorbs one hit. Different powers stack, and another pickup of the same kind refreshes its timer. Time Trials allow the magnet to keep sprint timing comparable.
 
 **Kite Coins** are earned locally. Each race awards collected coins and one per full second survived. Multiplayer placements add 60, 35, 20 or 10 coins. Leaving spectate early banks your reward. **Store** previews each item before purchase. **Daily** uses local calendar dates and unlocks the Crown of Kites on day seven. Gear and names are shared with room members. Coins, inventory, daily streaks and records stay in that browser's storage.
+
+**Store → Emotes** lets you watch all seven moves before buying. Champion Fist Pump is free. A purchase equips the move immediately, and switching back to an owned move costs nothing. The referee checks the selected ID against the emote catalog and locks it into the race snapshot. The coin balance and ownership list remain local, as with hats and trails.
+
+In Knockout and Rush the podium shows each runner's name, finish rank and celebration. Fourth place catches their breath before dancing. Expand **Race timeline** for the full results and **Change runner**. Lobby and Rematch remain in the rewards panel.
 
 Practice opens with a crate, a beam and a lane barrier at 4, 8.5 and 13 seconds. First-run hints fade after two successful moves. Swipes need 24 pixels on the dominant axis. Early inputs stay queued for up to 180 ms. Settings control music, SFX, wind ambience, vibration where supported, camera shake, graphics and FPS.
 
@@ -107,6 +111,8 @@ Run `node render-test.mjs` from `server` for the offline graphics controls. With
 - client/rivals.js samples the shared motion controller between snapshots, using action ticks and the lane spring. Each rival uses one transparent Fresnel material, with instanced parts, no depth writes and no shadow casting. Capture and chase cues are local visual effects.
 
 ## Verification and packaging
+
+With production running locally on port 8080, run `npm run qa:victory` from `server/` for store, room, podium and offline browser checks. For instrumented race positions and the full podium viewport sweep, start a loopback dev server on port 8082 and run `npm run qa:victory -- --dev`. The browser test injects its probes only into the development page.
 
 See [v2 verification](V2-QA.md) for the tested flows and limitations. Run `node v2-check.mjs` and `node v2-check.mjs --offline` from `server` to check custom names, daily claims, store purchases, room sizes, capture, spectating and payouts.
 

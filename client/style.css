@@ -2602,3 +2602,181 @@ button.primary:active:not(:disabled) {
     width: 100%;
   }
 }
+
+/* Victory locker and finish-line presentation */
+#panel #catalog {
+  grid-template-columns: 0.88fr 0.96fr 1.14fr 0.9fr;
+}
+#panel[data-category='emote'] {
+  --accentKite: #ffdc56;
+  --tone: #b62667;
+}
+#panel[data-category='emote'] .merch strong {
+  font-size: clamp(17px, 5vw, 22px);
+  text-wrap: balance;
+}
+#overlay:has(#panel[data-page='podium']) {
+  background: linear-gradient(#28092f77, transparent 23%, transparent 65%, #26062b99);
+  align-items: end;
+}
+#honors {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.finishFlag {
+  position: absolute;
+  top: var(--top);
+  width: var(--awards-width);
+  text-align: center;
+  text-transform: uppercase;
+}
+.finishFlag small {
+  display: inline-block;
+  background: #4d104c;
+  color: var(--gold);
+  border: 1px solid #ffbd57;
+  border-radius: 5px;
+  padding: 3px 12px;
+  transform: skewX(-8deg);
+  font-size: 12px;
+  letter-spacing: 0.14em;
+}
+.finishFlag strong {
+  display: block;
+  margin: 6px 10px;
+  font: var(--rail);
+  font-size: clamp(29px, min(10vw, 6.2dvh), 66px);
+  color: #fff3bb;
+  text-shadow:
+    0 3px #bc2855,
+    0 6px #470933,
+    0 6px 12px #501344;
+  -webkit-text-stroke: 1px #65143f;
+  paint-order: stroke fill;
+  overflow-wrap: anywhere;
+}
+#medals > div {
+  position: absolute;
+  top: 0;
+  left: 0;
+  text-align: center;
+  font-size: clamp(12px, 3vw, 16px);
+  animation: medals 0.96s ease-out both;
+}
+@keyframes medals {
+  0%,
+  68% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+#medals b {
+  position: relative;
+  padding: 1px 8px;
+  text-transform: uppercase;
+  font: var(--rail);
+  font-size: clamp(16px, 2.7dvh, 23px);
+  border-radius: 4px;
+  color: var(--ink);
+  background: var(--medal);
+  box-shadow: 0 2px #380925;
+  display: inline-block;
+  transform: skewX(-6deg);
+}
+#medals span {
+  display: block;
+  margin-top: -3px;
+  padding: 6px 3px 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-radius: 8px;
+  box-shadow:
+    inset 0 0 0 1.5px var(--medal),
+    0 3px 7px #2906218c;
+  background: #320c35f5;
+}
+#panel[data-page='podium'] {
+  width: min(100%, 460px);
+  max-height: 43dvh;
+  padding: 14px;
+  position: relative;
+  border: 1px solid #ff9e51;
+}
+#panel[data-page='podium'] #title {
+  display: inline-block;
+  margin: 0 10px 0 0;
+  color: var(--gold);
+  font-size: 25px;
+  vertical-align: middle;
+}
+#panel[data-page='podium'] > b {
+  font-size: 13px;
+  vertical-align: middle;
+}
+#panel[data-page='podium'] #earnings {
+  padding: 7px 8px;
+}
+#panel[data-page='podium'] #earnings strong {
+  font-size: 21px;
+}
+#panel[data-page='podium'] #earnings small {
+  margin-left: 12px;
+}
+#panel[data-page='podium'] #earnings div {
+  margin: 5px 0 1px;
+  display: grid;
+}
+#panel[data-page='podium'] #earnings b {
+  font-size: 15px;
+}
+#panel[data-page='podium'] footer {
+  position: static;
+  margin: 10px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: 1.65fr 1fr;
+  gap: 9px;
+  background: none;
+}
+#panel[data-page='podium'] footer button {
+  margin: 0;
+  padding: 6px;
+  font-size: 15px;
+}
+#panel[data-page='podium'] footer .pair {
+  display: block;
+  margin: 0;
+}
+#panel[data-page='podium'] summary {
+  padding: 11px 0 1px;
+  cursor: pointer;
+  color: #ffe3ac;
+  font-size: 14px;
+}
+@media (orientation: landscape) and (min-width: 680px) {
+  #overlay:has(#panel[data-page='podium']) {
+    align-items: center;
+    justify-content: end;
+  }
+  #panel[data-page='podium'] {
+    width: min(39vw, 410px);
+    max-height: 94dvh;
+  }
+}
+@media (max-height: 700px) {
+  #panel[data-page='podium'] {
+    padding: 10px;
+  }
+  #panel[data-page='podium'] #earnings {
+    margin-top: 5px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #medals > div {
+    animation: none;
+  }
+}

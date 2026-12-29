@@ -1,3 +1,4 @@
+import { victoryPose } from './victory.js'
 import { character, defaultId } from './roster.js'
 import * as T from './vendor/three.module.min.js'
 import { paint, luminous } from './textures.js'
@@ -725,6 +726,8 @@ export function runner(
           ? -(l.leg.rotation.x + l.knee.rotation.x)
           : (-0.44 * push + 0.22 * recovery) * run - 0.33 * jump + flex - 0.51 * slide
       }
+      if (motion?.victory != null)
+        victoryPose(motion.victory, motion.elapsed, hips, body, head, legs, scarf)
       // A 100 ms settling window. Keep full stride amplitude between transitions.
       const weight = motion?.dt && posed && !motion.resetPose ? 1 - Math.exp(-motion.dt * 35) : 1
       for (let j = 0; j < joints.length; j++) {

@@ -5,7 +5,7 @@ import { sound, fanfare } from './audio.js'
 
 export const account = wallet()
 export const preview = { id: '', gear: {}, layout: { x: 0, y: 0, height: 0 } }
-const categories = { hat: 'Hats & headgear', trail: 'Trails' }
+const categories = { hat: 'Hats', trail: 'Trails', emote: 'Emotes' }
 const coin = '<i class="coinIcon" aria-hidden="true"></i>'
 export function balance() {
   label('wallet', account.data.balance.toLocaleString())
@@ -28,6 +28,7 @@ export function prepPreview() {
   preview.layout.height = Math.max(95, height * 0.83)
 }
 function display(id, gear) {
+  preview.layout.victory = null
   preview.id = id
   preview.gear = cleanGear(gear)
   document.body.classList.add('preview')
@@ -110,11 +111,14 @@ export function setupLocker(choice, update) {
       'primary',
     )
     buy.id = 'buy'
+    const equippedId = (key) => (key === 'emote' ? account.data.equippedEmote : account.data.gear[key])
     function draw() {
       const item = catalog[type][id],
         owned = account.owns(type, id),
-        equipped = account.data.gear[type] === id
-      preview.gear = { ...account.data.gear, [type]: id }
+        equipped = equippedId(type) === id
+      preview.layout.victory = type === 'emote' ? id : null
+      preview.layout.start = performance.now()
+      preview.gear = type === 'emote' ? account.data.gear : { ...account.data.gear, [type]: id }
       for (const b of $('catalog').children) {
         b.className = b.dataset.type === type ? 'active' : ''
         b.setAttribute('aria-pressed', b.dataset.type === type)
@@ -152,7 +156,7 @@ export function setupLocker(choice, update) {
         title,
         () => {
           type = key
-          id = account.data.gear[key]
+          id = equippedId(key)
           draw()
         },
         '',
@@ -160,7 +164,7 @@ export function setupLocker(choice, update) {
       )
       b.dataset.type = key
     }
-    const daily = button('Daily rewards', () => $('daily').click(), '', $('catalog'))
+    const daily = button('Daily', () => $('daily').click(), '', $('catalog'))
     daily.dataset.type = 'daily'
     const cycle = (d) => {
       id = (id + d + catalog[type].length) % catalog[type].length

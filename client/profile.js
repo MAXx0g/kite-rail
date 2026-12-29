@@ -10,6 +10,15 @@ export const catalog = {
     ['Gold Uttrayan Jacket', 260, '#ffcb42'],
     ['Midnight Tracksuit', 200, '#61749d'],
   ]),
+  emote: line([
+    ['Champion Fist Pump', 0, '#ffcb42'],
+    ['Backflip Flex', 50, '#ff7952'],
+    ['Uttrayan Bhangra', 75, '#ff4b98'],
+    ['Street Shuffle', 100, '#48edff'],
+    ['Too Easy (Dust Off)', 120, '#b499ff'],
+    ['Breakdance Spin', 165, '#93f94c'],
+    ['Sky Salute', 200, '#ffe388'],
+  ]),
   hat: line([
     ['Original', 0, '#e9eaef'],
     ['Snapback Cap', 40, '#ff674d'],
@@ -27,6 +36,9 @@ export const catalog = {
     ['Sunset Flame', 140, '#ff7745'],
     ['Rainbow Kite', 220, '#fc81c5'],
   ]),
+}
+export function validEmote(id) {
+  return Number.isInteger(id) && id >= 0 && id < catalog.emote.length
 }
 export function cleanName(value, fallback = '') {
   if (typeof value !== 'string') return fallback
@@ -72,6 +84,7 @@ export function wallet(storage) {
     const list = (k) => (Array.isArray(saved?.[k]) ? saved[k] : [])
     data = {
       name: cleanName(saved?.name),
+      equippedEmote: validEmote(saved?.equippedEmote) ? saved.equippedEmote : 0,
       gear: cleanGear(saved?.gear),
       balance: Number.isSafeInteger(saved?.balance) ? Math.max(0, saved.balance) : 0,
       owned: list('owned'),
@@ -80,6 +93,7 @@ export function wallet(storage) {
       streak:
         Number.isInteger(saved?.streak) && saved.streak >= 0 && saved.streak <= 7 ? saved.streak : 0,
     }
+    if (!owns('emote', data.equippedEmote)) data.equippedEmote = 0
     for (const k of Object.keys(data.gear)) if (!owns(k, data.gear[k])) data.gear[k] = 0
   }
   function owns(k, id) {
@@ -126,7 +140,8 @@ export function wallet(storage) {
         data.balance -= item.price
         data.owned.push(k + '/' + id)
       }
-      data.gear[k] = id
+      if (k === 'emote') data.equippedEmote = id
+      else data.gear[k] = id
       return commit()
     },
     claim(date) {

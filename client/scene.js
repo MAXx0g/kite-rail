@@ -11,6 +11,7 @@ import { sudden } from './rules.js'
 import { replayTick } from './records.js'
 import { obstacles } from './obstacles.js'
 import { active } from './powers.js'
+import { festivities } from './podium.js'
 import { squad } from './squad.js'
 import { environment } from './atmosphere.js'
 import { effects } from './effects.js'
@@ -238,6 +239,33 @@ export function createScene(canvas, initial = 1) {
     opening = false,
     lead = 0
   const idle = { idle: true, emote: 0 }
+  let awards
+  function ceremony(entries, now, reduced, panel) {
+    awards ??= festivities(scene, camera, party)
+    awards.begin(entries, now, reduced, panel)
+    pack.hide()
+    beam(null, null, 0)
+    lighting(0)
+    sun.target.position.set(0, 0, 0)
+    sun.position.set(-6.8, 7.7, -25)
+    siren.position.set(-0.3, 4.3, 1.42)
+    siren.color.setHex(0xffdc90)
+    siren.intensity = 14
+    if (ghost) ghost.root.visible = false
+    ring.visible = hero.root.visible = cop.root.visible = false
+    hazards(null, 0, 0, 0)
+    glints.begin(now * 0.001)
+    glints.end()
+    if (impact) impact.style.opacity = 0
+    if (speedLines) speedLines.style.opacity = 0
+    staging = true
+  }
+  function podium(now) {
+    animateEffects(0, now * 0.001, quality, 0, false, false, true, null)
+    world(6.2, now * 0.001, quality)
+    awards.draw(now, quality)
+    display(scene, camera, quality, 0, 0)
+  }
   // Compile alone does not upload instance streams and textures. Exercise the
   // first pursuit draw under the loading cover before starting any race clock.
   function primeTrack() {
@@ -271,6 +299,14 @@ export function createScene(canvas, initial = 1) {
   }
   primeTrack()
   function stage(id, now, layout, switched, gear = null, preview = false) {
+    awards?.hide()
+    hero.root.visible = true
+    idle.victory = preview ? layout.victory : null
+    idle.elapsed = idle.victory != null ? Math.max(0, now - layout.start) * 0.001 : 0
+    if (idle.victory === 6) {
+      awards ??= festivities(scene, camera, party)
+      awards.preview(6, idle.elapsed)
+    }
     pack.hide()
     glints.begin(now * 0.001)
     beam(null, null, 0)
@@ -290,7 +326,7 @@ export function createScene(canvas, initial = 1) {
     idle.emote = age >= 0 && age < 0.8 ? Math.sin((age * Math.PI) / 0.8) : 0
     idle.emote = Math.max(idle.emote, group.cheer)
     hero.root.rotation.y = preview
-      ? Math.PI + now * 0.00083
+      ? Math.PI + (idle.victory != null ? 0.14 : now * 0.00083)
       : Math.PI + 0.23 + Math.sin(now * 0.00052) * (group.count > 1 ? 0.2 : 0.53) + idle.emote * 0.27
     model.pose(now * 0.0027, 0, 0, 0, idle)
     cop.root.visible = false
@@ -320,7 +356,10 @@ export function createScene(canvas, initial = 1) {
     const size = Math.max(92, layout.height - 36 * group.raise)
     const z =
       (h / (2 * Math.tan(0.4))) *
-      Math.max(2.34 / size, group.span / Math.max(155, (layout.width || w) - 104))
+      Math.max(
+        (idle.victory != null ? 3.28 : 2.34) / size,
+        group.span / Math.max(155, (layout.width || w) - 104),
+      )
     camera.fov = (0.8 * 180) / Math.PI
     camera.setViewOffset(w, h, w * 0.5 - layout.x, h * 0.5 - layout.y - 17 * group.raise, w, h)
     camera.position.set(
@@ -328,7 +367,7 @@ export function createScene(canvas, initial = 1) {
       1.38 + Math.min(0.145 * z, 2.1) * group.raise,
       z,
     )
-    camera.lookAt(group.target, 1.14, 0)
+    camera.lookAt(group.target, idle.victory != null ? 1.44 : 1.14, 0)
     party.draw(camera)
     glints.end()
     origin.position.copy(camera.position)
@@ -342,6 +381,8 @@ export function createScene(canvas, initial = 1) {
   }
   function render(game, p, tick, now, reduce = false, blur = true, ghostLevel = 'On') {
     if (staging) {
+      awards?.hide()
+      hero.root.visible = true
       staging = false
       camera.clearViewOffset()
       camera.aspect = innerWidth / innerHeight
@@ -453,7 +494,7 @@ export function createScene(canvas, initial = 1) {
                 Math.max(0, tick - state.tick) * (tick < state.slowUntil ? 0.64 : 1 + state.flow)
               : state.tick < 0 || p.progress == null
                 ? t
-                : p.progress + (busted ? 0 : Math.max(0, tick - state.tick) * (p.rate || 1)),
+                : p.progress + (busted ? 0 : Math.max(0, tick - state.tick) * (p.rate ?? 1)),
       travelZ = distance(progress, game.track)
     let d = trial ? Math.min(1000, travelZ) : travelZ
     // Between 20 Hz contacts the interpolated camera must not advance
@@ -495,7 +536,7 @@ export function createScene(canvas, initial = 1) {
     motion.breath = breath + cue.time * 2.7
     motion.emote = cinematic ? emote * (1 - cue.fade) : 0
     const rate =
-      (distance(progress + 1, game.track) - distance(progress, game.track)) * 20 * (p.rate || 1)
+      (distance(progress + 1, game.track) - distance(progress, game.track)) * 20 * (p.rate ?? 1)
     camLift = reset ? motion.roof : T.MathUtils.damp(camLift, motion.roof, 12, dt)
     motion.trail = p.gear?.trail || 0
     if (busted) {
@@ -782,6 +823,7 @@ export function createScene(canvas, initial = 1) {
       motion.pace,
       glints,
       game,
+      hero.root.position,
     )
     glints.end()
     display(scene, camera, quality, night, blurGain)
@@ -789,6 +831,8 @@ export function createScene(canvas, initial = 1) {
   return {
     render,
     stage,
+    ceremony,
+    podium,
     setQuality,
     info: renderer.info,
     get proximity() {

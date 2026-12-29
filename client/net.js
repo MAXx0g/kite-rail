@@ -1,5 +1,5 @@
 import { VERSION, applyVote, distance, validate, routes, syncRoutes } from './course.js'
-import { cleanGear, cleanName } from './profile.js'
+import { cleanGear, cleanName, validEmote } from './profile.js'
 import { best } from './records.js'
 import { dressLocal } from './roster.js'
 import { match, step, move } from './rules.js'
@@ -26,6 +26,11 @@ export class Local {
       Object.assign(p, {
         name: i ? '' : cleanName(profile.name),
         gear: cleanGear(i ? {} : profile.gear),
+        equippedEmote: i
+          ? (this.game.matchSeed + i) % 7
+          : validEmote(profile.equippedEmote)
+            ? profile.equippedEmote
+            : 0,
         bot: i !== 0,
       }),
     )

@@ -243,7 +243,7 @@ export function effects(scene, hero, cop) {
   function animate(delta, time, quality, slide, pickup, landing, reset, motion) {
     const pos = hero.root.position
     ground.count = 0
-    contact(pos, motion?.roof || 0, 1, slide)
+    if (hero.root.visible) contact(pos, motion?.roof || 0, 1, slide)
     if (cop.root.visible) contact(cop.root.position, motion?.roof || 0)
     particles(pos, time, quality, slide, pickup, landing, reset, motion)
     tails(time, motion, reset)

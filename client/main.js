@@ -12,9 +12,9 @@ import {
   fanfare,
 } from './audio.js'
 import { best, record, summary, modes, medal, clockTime, split, limits } from './records.js'
-import { sudden as isSudden } from './rules.js'
+import { sudden as isSudden, raceOrder, raceDistance } from './rules.js'
 import { active, expires, powerKinds, durations } from './powers.js'
-import { DEATH, distance, difficulties, levelOf } from './course.js'
+import { DEATH, difficulties, levelOf } from './course.js'
 import { character, runners, runnerId, SEAT_COLORS } from './roster.js'
 import { IntentBuffer, drag } from './input.js'
 import {
@@ -43,7 +43,12 @@ let capacity = 4,
   receipt,
   lastCoins = 0,
   roundSeat = 0
-const identityPacket = () => ({ runnerId: choice, name: account.data.name, gear: account.data.gear })
+const identityPacket = () => ({
+  runnerId: choice,
+  name: account.data.name,
+  gear: account.data.gear,
+  equippedEmote: account.data.equippedEmote,
+})
 const playerName = (p) => cleanName(p.name, character(p.runnerId).name)
 function syncIdentity() {
   if (room) client.send({ type: 'choose', ...identityPacket() })
@@ -952,12 +957,7 @@ function positionRow(players, i, el, old) {
   let rank = 0
   for (let j = 0; j < players.length; j++) {
     const other = players[j]
-    if (
-      other.out !== q.out
-        ? q.out
-        : other.progress > q.progress || (other.progress === q.progress && j < i)
-    )
-      rank++
+    if (raceOrder(other, q) < 0) rank++
   }
   if (rank !== old.position || old.out !== q.out) {
     el.style.setProperty('--place', rank)
@@ -969,7 +969,7 @@ function positionRow(players, i, el, old) {
       )
     old.position = rank
   }
-  const meters = Math.floor(distance(q.progress, client.game.tracks[i])) + 'm'
+  const meters = Math.floor(q.distance) + 'm'
   if (el.lastElementChild.textContent !== meters) el.lastElementChild.textContent = meters
 }
 let captureNoticeTimer
@@ -1060,6 +1060,8 @@ function hud(s, p, tick) {
   if (t === prevTick) return
   if (t >= toastUntil) label('toast', '')
   const free = s.players.reduce((n, q) => n + Number(!q.out), 0)
+  // Refresh derived metres on replay seeks as well as normal snapshots.
+  for (const runner of s.players) runner.distance = t <= 0 ? 0 : raceDistance(runner, track)
   const newHit = me.hits > prior[roundSeat].hits
   for (let i = 0; i < s.players.length; i++) {
     const q = s.players[i],
@@ -1274,7 +1276,10 @@ function finish(s) {
     sheet(ordinal(me.rank) + ' place', '<b class="' + (win ? '' : 'loss') + '"></b>' + note)
     const resultLabel = $('panel').querySelector('b')
     resultLabel.textContent = why
-    resultLabel.after(timeline(s, roundSeat, false))
+    const details = document.createElement('details')
+    details.innerHTML = '<summary>Race timeline</summary>'
+    details.append(timeline(s, roundSeat, false))
+    $('panel').append(details)
   }
   const pay = bankReward(s)
   $('panel').insertAdjacentHTML(
@@ -1316,7 +1321,32 @@ function finish(s) {
     pair,
   )
   button('Lobby', () => home(true), '', pair)
-  if (win && !opts.reduce) celebrate()
+  if (s.players.length > 1) {
+    const panel = $('panel')
+    panel.dataset.page = 'podium'
+    const detail = panel.querySelector('details')
+    detail.append(panel.querySelector('.pb'), pair.firstElementChild)
+    panel.append(detail)
+    const ordered = [...s.players].sort((a, b) => a.rank - b.rank)
+    const champion = ordered[0]
+    const title = $('champion')
+    title.textContent = ordered[1].rank === 1 ? 'Shared victory' : playerName(champion) + ' wins!'
+    label('eventName', kind === 'rush' ? 'Sudden Death Rush' : 'Knockout')
+    const labels = $('medals')
+    labels.replaceChildren()
+    const entries = ordered.map((player) => {
+      const badge = document.createElement('div')
+      const rank = document.createElement('b')
+      rank.textContent = ordinal(player.rank)
+      const name = document.createElement('span')
+      name.textContent = playerName(player)
+      badge.append(rank, name)
+      badge.title = name.textContent
+      labels.append(badge)
+      return { player, badge }
+    })
+    world.ceremony(entries, performance.now(), opts.reduce, panel)
+  } else if (win && !opts.reduce) celebrate()
 }
 function consumeInput(state, tick, now) {
   if (!buffer.queue.length) return
@@ -1396,6 +1426,7 @@ function loop(now) {
       else world.stage(choice, now, layout, turnAt, account.data.gear)
       lastStage = now
     } else if (mode === 'game' && !paused) run(now)
+    else if (mode === 'result' && $('panel').dataset.page === 'podium') world.podium(now)
   }
   frame = requestAnimationFrame(loop)
 }

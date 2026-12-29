@@ -75,7 +75,7 @@ try {
   peers.length = 0
 
   // Direct a real client to the first two pickups and check the peer's
-  // independent WebSocket stream, including the original expiry tick.
+  // independent WebSocket stream. A stumble delays the next pickup in wall time.
   const room = await join({ type: 'create', capacity: 2, mode: 'classic', vote: false })
   await join({ type: 'join', code: room.code })
   const opening = waitFor(peers[0], (m) => m.type === 'state' && m.track)
@@ -86,7 +86,7 @@ try {
   for (const item of items.slice(0, 2)) {
     const { state } = await waitFor(
       peers[0],
-      (m) => m.type === 'state' && m.state.tick >= item.tick - 21,
+      (m) => m.type === 'state' && m.state.players[0].progress >= item.tick - 21,
     )
     const delta = item.lane - state.players[0].lane
     for (let i = 0; i < Math.abs(delta); i++)
@@ -98,13 +98,18 @@ try {
       })
   }
   const results = await Promise.all(
-    peers.map((peer) => waitFor(peer, (m) => m.type === 'state' && m.state.tick >= items[1].tick)),
+    peers.map((peer) =>
+      waitFor(peer, (m) => m.type === 'state' && m.state.players[0].progress >= items[1].tick),
+    ),
   )
   for (const { state } of results) {
     const p = state.players[0]
     assert.equal(p.powerMask, 6)
     assert.equal(p.powerEnds.magnet, items[0].tick + 160)
-    assert.equal(p.powerEnds.spring, items[1].tick + 160)
+    // The runner is back at full speed well before the second pickup.
+    const crossed = state.tick - Math.floor(p.progress - items[1].tick)
+    assert.equal(p.powerEnds.spring, crossed + 160)
+    assert.deepEqual(p.powerEnds, results[0].state.players[0].powerEnds)
   }
   console.log('Two players saw the same live Magnet + Spring stack and expiries.')
 } finally {

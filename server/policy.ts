@@ -1,6 +1,7 @@
 import { isIP } from 'node:net'
 import type { IncomingMessage } from 'node:http'
 import { difficulties } from '../client/course.js'
+import { validEmote } from '../client/profile.js'
 import { dirs } from '../client/rules.js'
 
 function bound(key: string, def: number) {
@@ -40,7 +41,7 @@ export function reserve(req: IncomingMessage) {
 }
 export const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const codePattern = new RegExp('^[' + alphabet + ']{6}$')
-const identity = ['runnerId', 'name', 'gear']
+const identity = ['runnerId', 'name', 'gear', 'equippedEmote']
 const config = ['capacity', 'fillBots', 'mode', 'difficulty']
 const fields: Record<string, string[]> = {
   create: [...identity, ...config, 'vote'],
@@ -67,6 +68,7 @@ export function validPacket(m: any) {
   if (m.mode !== undefined && m.mode !== 'classic' && m.mode !== 'rush') return false
   if (m.difficulty !== undefined && !difficulties.includes(m.difficulty)) return false
   if (m.name !== undefined && (typeof m.name !== 'string' || m.name.length > 128)) return false
+  if (m.equippedEmote !== undefined && !validEmote(m.equippedEmote)) return false
   if (m.runnerId !== undefined && typeof m.runnerId !== 'string') return false
   if (
     m.gear !== undefined &&

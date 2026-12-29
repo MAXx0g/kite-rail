@@ -1,5 +1,22 @@
 # KITE RAIL release verification
 
+## Synchronized starts and victory emotes
+
+The current production server, dist/client/app.min.js and KITE-RAIL.html contain the same 1,634,433-byte JavaScript bundle. The distribution contains no source maps. The build and TypeScript check passed. All 90 automated tests passed without skips.
+
+The Chrome development probe measured four centred runners at zero metres on GO. With the local runner at 7.015 m, a boosted rival reached 9.243 m and appeared 2.228 m ahead. A stumbling runner later fell 2.256 m behind. Both changes were reflected in the live standings. The probe also captured 2P, 3P and 4P podiums between 360 and 960 pixels wide.
+
+The hosted and offline browser checks covered previews for all seven moves, purchasing and equipping them, saved choices after reload, a Rush finish with name badges and rewards, and returning to the lobby. A real WebSocket peer saw the same emote IDs as the Socket.IO room. The release checks recorded no console errors. Additional checks passed for four-seat reconnect, spectating, rematch, stacked power expiry and offline payouts.
+
+| Balanced Time Trials on desktop Chrome, 20 seconds | FPS | 95th percentile frame time |
+| --- | ---: | ---: |
+| Hosted | 59.2 | 16.8 ms |
+| Offline | 58.4 | 16.9 ms |
+
+These measurements cover the race on this computer. Physical mobile hardware and sustained podium frame rates remain unmeasured. See README.md for the release and development test commands. The broader browser matrix below records the preceding security release.
+
+## Previous security release
+
 The local production server returned the same HTML and JavaScript as the generated files. The offline game contains the identical 1,610,452-byte JavaScript payload. Production serves only index.html and app.min.js as static assets. The private file checks returned HTTP 404. The release contains no source maps. Browser code remains inspectable even after obfuscation.
 
 ## Build and tests

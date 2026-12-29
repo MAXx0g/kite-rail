@@ -38,9 +38,10 @@ try {
   await close()
   await tap('#store')
   assert.deepEqual(await page.locator('#catalog button').allTextContents(), [
-    'Hats & headgear',
+    'Hats',
     'Trails',
-    'Daily rewards',
+    'Emotes',
+    'Daily',
   ])
   await page.locator('#catalog [data-type=hat]').tap()
   await tap('#newer')

@@ -57,6 +57,7 @@ export function button(title, action, css = '', parent = $('panel')) {
 let opener
 export function sheet(title, content = '', buttons = []) {
   notice('')
+  $('honors').hidden = true
   $('panel').removeAttribute('data-category')
   document.body.classList.remove('preview')
   $('panel').removeAttribute('data-page')

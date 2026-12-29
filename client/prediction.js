@@ -120,13 +120,14 @@ export class Prediction {
         p.progress = from.progress + (to.progress - from.progress) * u
         p.roof = from.roof + (to.roof - from.roof) * u
       } else {
-        p.progress = from.progress + Math.max(0, at - a.tick) * from.rate
+        p.progress = from.progress + Math.max(0, at - Math.max(0, a.tick)) * from.rate
         const prev = samples[i - 1]
         if (prev && from.roof > 0) {
           const vy = (from.roof - prev.players[j].roof) / (a.tick - prev.tick)
           p.roof = Math.max(0, Math.min(deckTopY, from.roof + vy * (at - a.tick)))
         }
       }
+      if (at <= 0) p.progress = 0
       p.out = newest.players[j].out
       p.hits = from.hits
       p.rank = newest.players[j].rank

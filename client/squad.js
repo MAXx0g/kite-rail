@@ -179,10 +179,39 @@ export function squad(scene, contact, glints) {
         }
       }
     }
+    flush()
+  }
+  function flush() {
     for (const batch of batches.values()) {
       batch.visible = batch.count > 0
       if (batch.visible) batch.instanceMatrix.needsUpdate = batch.instanceColor.needsUpdate = true
     }
   }
-  return { arrange, draw, frame }
+  // Reuse the lobby's full-detail instance streams for the whole podium.
+  function winners(entries, elapsed, quality) {
+    layer.hidden = true
+    for (const batch of batches.values()) batch.count = 0
+    for (let i = 0; i < entries.length; i++) {
+      const e = entries[i],
+        slot = slots[i],
+        p = e.player
+      const key = lookKey(p.runnerId, p.gear)
+      if (slot.key !== key) {
+        slot.key = key
+        slot.model = teammate({ id: p.runnerId, gear: p.gear }, submit)
+      }
+      root.position.set(e.x, e.y, e.z)
+      root.rotation.y = Math.PI - 0.085 * e.x
+      root.scale.setScalar(e.scale)
+      root.updateMatrix()
+      const pose = slot.idle
+      pose.victory = e.clip
+      pose.elapsed = e.time
+      slot.model.pose(elapsed, 0, 0, 0, pose, quality)
+      pose.victory = null
+      contact(root.position, e.y - 0.072, e.scale)
+    }
+    flush()
+  }
+  return { arrange, draw, frame, winners }
 }

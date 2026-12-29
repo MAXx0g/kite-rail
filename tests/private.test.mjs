@@ -38,7 +38,11 @@ test('private routes reproduce from the broadcast seeds, with a common vote and 
           assert.deepEqual(t.speedCurve, g.track.speedCurve)
         }
         if (mode === 'classic') {
-          for (const p of g.state.players) p.lane = 2
+          while (g.state.tick < 0) step(g)
+          for (const p of g.state.players) {
+            assert.equal(p.lane, 1)
+            p.lane = 2
+          }
           while (g.state.tick < 760 && !g.state.over) {
             for (const p of g.state.players) p.until = 0
             step(g)

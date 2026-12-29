@@ -18,6 +18,7 @@ type Seat = {
   runnerId: string
   name: string
   gear: ReturnType<typeof cleanGear>
+  equippedEmote: number
   token: string
   presenceId: string
   ws: Peer | null
@@ -107,6 +108,7 @@ function appearance(packet: any, current?: Seat) {
   return {
     runnerId: runnerId(packet.runnerId, current?.runnerId),
     name: packet.name === undefined ? (current?.name ?? '') : cleanName(packet.name),
+    equippedEmote: packet.equippedEmote ?? current?.equippedEmote ?? 0,
     gear: cleanGear(packet.gear === undefined ? current?.gear : packet.gear),
   }
 }
@@ -119,7 +121,7 @@ function botPreviews(r: Room) {
     if (s || !r.fillBots) return null
     const id = runners.find((runner) => !taken.has(runner.id))!.id
     taken.add(id)
-    return { runnerId: id, name: '', gear: cleanGear({}), bot: true }
+    return { runnerId: id, name: '', gear: cleanGear({}), equippedEmote: taken.size % 7, bot: true }
   })
 }
 function sendSeat(r: Room, seat: Seat) {
@@ -169,6 +171,7 @@ function lobby(r: Room) {
             runnerId: s.runnerId,
             name: s.name,
             gear: s.gear,
+            equippedEmote: s.equippedEmote,
           }
         : null,
     ),
@@ -201,9 +204,9 @@ function maybeBegin(r: Room) {
   game.botMask = 0
   // Copy cosmetics into the round snapshot. Later rematch choices only edit the seats.
   game.state.players.forEach((player, i) => {
-    const { runnerId, name, gear } = r.seats[i] ?? bots[i]!
+    const { runnerId, name, gear, equippedEmote } = r.seats[i] ?? bots[i]!
     if (bots[i]) game.botMask |= 1 << i
-    Object.assign(player, { runnerId, name, gear, bot: !!bots[i] })
+    Object.assign(player, { runnerId, name, gear, equippedEmote, bot: !!bots[i] })
   })
   r.start = Date.now() + 3000
   for (const s of r.seats)

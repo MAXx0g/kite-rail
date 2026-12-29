@@ -27,6 +27,7 @@
     "start": "node --experimental-strip-types server.ts",
     "pretest": "node ensure-build.mjs",
     "qa:release": "node release-check.mjs",
+    "qa:victory": "node podium-check.mjs",
     "qa:browser": "node browser-suite.mjs",
     "dev": "node --experimental-strip-types server.ts --dev",
     "check": "tsc",

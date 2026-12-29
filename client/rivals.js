@@ -1,3 +1,4 @@
+import { relativeZ } from './rules.js'
 import { GROUND_Y } from './lanes.js'
 import * as T from './vendor/three.module.min.js'
 import { Motion } from './motion.js'
@@ -48,7 +49,9 @@ function silhouette() {
           vec3 siren=age<.21?vec3(3.,.01,.06):vec3(.02,.4,3.);
           c=mix(c,siren,flash*(1.-smoothstep(.32,.68,age)));
         }
-        gl_FragColor=vec4(c,alpha*(1.-age*age));
+        // Soften foreground runners as they approach the chase camera.
+        float nearFade=smoothstep(1.7,5.4,1./gl_FragCoord.w);
+        gl_FragColor=vec4(c,alpha*(1.-age*age)*nearFade);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -124,6 +127,7 @@ export function rivals(scene, canvas) {
     pace,
     glints,
     game,
+    hero,
   ) {
     if (players.length < 2 || level === 'Off' || !fade) return hide()
     if (layer.hidden) layer.hidden = false
@@ -141,12 +145,7 @@ export function rivals(scene, canvas) {
         drop(s)
         continue
       }
-      if (
-        fresh ||
-        s.id !== p.runnerId ||
-        s.name !== p.name ||
-        s.hat !== p.gear?.hat
-      ) {
+      if (fresh || s.id !== p.runnerId || s.name !== p.name || s.hat !== p.gear?.hat) {
         drop(s)
         s.id = p.runnerId
         s.name = p.name
@@ -172,37 +171,37 @@ export function rivals(scene, canvas) {
         (pose !== p
           ? stridePhase(time, distance(pose.progress, game.track))
           : game && p.progress != null && tick > 0
-          ? stridePhase(
-              tick,
-              distance(p.progress + Math.max(0, tick - game.state.tick) * (p.rate || 1), game.track),
-            )
-          : phase) +
+            ? stridePhase(
+                tick,
+                distance(p.progress + Math.max(0, tick - game.state.tick) * (p.rate ?? 1), game.track),
+              )
+            : phase) +
         i * 1.73
       const m = s.motion.update(pose, time, dt, stride, fresh)
       m.pace = pace
       m.dt = dt
       m.resetPose = fresh
-      // Stagger only in depth, never across the rails. Give the
-      // outside rail more depth in portrait to keep it in the frustum.
-      const slot = (i - seat + 4) % 4
-      const dx = m.x - camera.position.x
-      const stagger =
-        (slot === 3 ? 6.3 : slot === 2 ? 3.75 : 2.7) +
-        0.38 * Math.sin(tick * 0.052 + i * 2) -
-        m.stumble * 0.65
-      const width = camera.aspect * Math.tan((camera.fov * Math.PI) / 360)
-      const depth = Math.max(stagger, (Math.abs(dx) + 0.33) / width - camera.position.z)
+      // Only pose interpolation is delayed. Depth uses both distances
+      // from the very same referee tick, including during spectator swaps.
       const pos = s.rig.root.position
       pos.x = m.x
-      pos.z = fresh ? -depth : T.MathUtils.damp(pos.z, -depth, depth > -pos.z ? 16 : 6, dt)
+      pos.z = relativeZ(players[seat], p)
       pos.y = GROUND_Y + m.height + m.hop + m.roof
       s.age = p.out ? Math.min(1, m.endTime / 0.52) : 0
-      s.rig.pose(stride, m.bank, m.jump, m.slide, m, 0)
-      if (tag.hidden !== p.out) tag.hidden = p.out
-      if (p.out) continue
-      glints?.add(p, pos, s.rig, material.opacity * 1.25,m)
+      // A perfectly overlapping transparent mesh would obscure the local
+      // runner. Keep the tag, and reveal the mesh as soon as they separate.
+      const overlap =
+        Math.abs(pos.z) < 0.38 && Math.abs(pos.x - hero.x) < 0.38 && Math.abs(pos.y - hero.y) < 0.45
+      if (!overlap) s.rig.pose(stride, m.bank, m.jump, m.slide, m, 0)
+      const hidden = p.out || pos.z >= camera.position.z - 0.4
+      if (tag.hidden !== hidden) tag.hidden = hidden
+      if (hidden) continue
+      glints?.add(p, pos, s.rig, material.opacity * 1.25, m)
       point.set(pos.x, pos.y + 2.09 - m.slide * 1.05, pos.z).project(camera)
-      const tx = T.MathUtils.clamp((point.x + 1) * innerWidth * 0.5, s.half, innerWidth - s.half)
+      let projectedX = (point.x + 1) * innerWidth * 0.5
+      if (pos.z >= 0 && Math.abs(pos.x - hero.x) < 0.75)
+        projectedX += (i % 2 ? 1 : -1) * Math.min(115, innerWidth * 0.27)
+      const tx = T.MathUtils.clamp(projectedX, s.half, innerWidth - s.half)
       let ty = Math.max(90, (1 - point.y) * innerHeight * 0.5)
       for (let j = 0; j < i; j++) {
         const other = slots[j]
@@ -216,8 +215,9 @@ export function rivals(scene, canvas) {
       s.tx = tx
       s.ty = ty
       const pursuit = p.until > Math.max(0, tick)
-      if (s.pursuit !== pursuit) tag.classList.toggle('pursuit', s.pursuit = pursuit)
-      const x = Math.round(tx), y = Math.round(ty)
+      if (s.pursuit !== pursuit) tag.classList.toggle('pursuit', (s.pursuit = pursuit))
+      const x = Math.round(tx),
+        y = Math.round(ty)
       if (s.x !== x || s.y !== y) {
         s.x = x
         s.y = y

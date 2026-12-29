@@ -56,7 +56,9 @@ export function match(seed, count = 4, vote = false, preset = 'JUMPS', options =
         seatSeed: seatSeed(seed, i),
         coins: 0,
         progress: 0,
+        distance: 0,
         rate: 1,
+        stumbleUntil: 0,
         roof: 0,
         roofLane: -1,
         taken: {},
@@ -284,28 +286,56 @@ function place(group, offset) {
     group[i].rank = i && !compare(group[i - 1], group[i]) ? group[i - 1].rank : offset + i + 1
   }
 }
+// Progress is the continuous course clock, not elapsed wall time. Distance
+// uses the same speed integral as track placement on every private course.
+export function raceDistance(p, track) {
+  return distance(Math.max(0, p.progress), track)
+}
+export function raceOrder(a, b) {
+  return (
+    Number(a.out) - Number(b.out) || b.distance - a.distance || a.id.charCodeAt(0) - b.id.charCodeAt(0)
+  )
+}
+export function relativeZ(local, rival, localZ = 0) {
+  return localZ - (rival.distance - local.distance)
+}
+function startingLine(s) {
+  s.progress = s.meters = s.next = 0
+  for (const p of s.players) {
+    p.distance = p.progress = p.roof = p.trainStop = p.roofFall = p.jumpBase = 0
+    p.next = p.queued = p.bumpSide = p.stumbleUntil = 0
+    p.lane = p.rate = 1
+    p.jump = p.slide = p.leftRoofAt = -99
+    p.moveAt = p.trainUntil = p.roofLane = p.enteredFrom = -1
+    p.climb = p.springJump = false
+  }
+}
 export function step(game, ai = false, forfeits = 0) {
   const { track, state: s } = game
   if (s.over) return
   const t = ++s.tick
   if (t < 0) return
+  if (t === 0) startingLine(s)
   const trial = track.mode === 'trial',
     free = track.mode === 'free'
   const before = s.meters
   for (let i = 0; i < s.players.length; i++) {
     const p = s.players[i]
     if (p.out) continue
+    // Offline drills may seek directly to a later course tick before the first step.
+    if (t > 1 && !p.progress && !p.distance && p.trainUntil < 0 && !p.stumbleUntil) p.progress = t - 1
     updatePower(p, t)
     if (!i) p.next = s.next
     // Train stops create a real distance deficit. Do not catch up to
     // the match clock or skip the rows between the runner and the clock.
     if (t <= p.trainUntil) p.rate = 0
+    else if (t > 0 && t <= p.stumbleUntil && !active(p, 'surge')) p.rate = 0.6
     p.progress =
       t <= p.trainUntil
         ? p.trainStop
         : trial
           ? s.progress + (t === 0 ? 0 : t < s.slowUntil ? 0.64 : 1 + s.flow)
-          : Math.max(p.trainUntil < 0 ? t : 0, p.progress + (t === 0 ? 0 : p.rate))
+          : p.progress + (t === 0 ? 0 : p.rate)
     const gen = game.tracks[i].generator
     if (gen && p.progress >= gen.limit - 180 && track.rows[0]?.z != null) {
       const nextRow = game.tracks[i].rows[p.next]
@@ -316,7 +346,7 @@ export function step(game, ai = false, forfeits = 0) {
   }
   s.progress = s.players[0].progress
   s.meters = distance(s.progress, track)
-  if (ai) bots(game, move)
+  if (ai && t > 0) bots(game, move)
   let left = 0,
     fallen = null,
     votes = 0
@@ -326,7 +356,7 @@ export function step(game, ai = false, forfeits = 0) {
     // Unpositioned, hand-scripted drills use a common pattern sheet.
     const route = scripted ? track : game.tracks[i]
     // A seek into a race must not replay contacts from skipped ticks.
-    if (!trial && p.trainUntil < 0) while (route.rows[p.next]?.tick < t) p.next++
+    if (!trial && p.trainUntil < 0 && !p.stumbleUntil) while (route.rows[p.next]?.tick < t) p.next++
     const row = route.rows[p.next]
     if (p.out) continue
     const blocked = advanceSurface(p, t, p.progress, route, p.next)
@@ -338,6 +368,7 @@ export function step(game, ai = false, forfeits = 0) {
         s.meters = distance(s.progress, track)
       }
     }
+    p.distance = raceDistance(p, track)
     const contact = row && p.progress >= row.tick && t > p.trainUntil
     const prev = route.rows[p.next - 1]
     const from =
@@ -390,6 +421,8 @@ export function step(game, ai = false, forfeits = 0) {
         } else s.flow = Math.min(0.09, s.flow + (collected ? 0.02 : 0.01))
       }
     }
+    if (p.hitTick === t && !p.out && !scripted && track.mode === 'classic' && t > p.trainUntil)
+      p.stumbleUntil = t + 8
     // Touchdown on a raised deck can be earlier than the flat-ground timer.
     landOnDeck(p, t)
     if (p.out) {

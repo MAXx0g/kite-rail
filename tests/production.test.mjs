@@ -133,8 +133,11 @@ test('production HTTP and room policy', { timeout: 20000 }, async (t) => {
   const invalid = a.wait((m) => m.type === 'error')
   a.send({ type: 'create', capacity: '2' })
   await invalid
+  const badEmote = a.wait((m) => m.type === 'error')
+  a.send({ type: 'create', equippedEmote: 7 })
+  await badEmote
   const seat = a.wait((m) => m.type === 'seat')
-  a.send({ type: 'create', capacity: 2 })
+  a.send({ type: 'create', capacity: 2, equippedEmote: 6 })
   const { code } = await seat
   const b = peer()
   const full = b.wait((m) => m.type === 'error')
@@ -146,6 +149,10 @@ test('production HTTP and room policy', { timeout: 20000 }, async (t) => {
   assert.equal(lobby.seats[1].name, 'Ravi')
   assert.equal(lobby.seats[1].gear.hat, 0)
   assert.equal(lobby.seats[1].gear.trail, 0)
+  assert.equal(lobby.seats[0].equippedEmote, 6)
+  b.send({ type: 'choose', equippedEmote: 3 })
+  await a.wait((m) => m.seats?.[1]?.equippedEmote === 3)
+  b.send({ type: 'choose', equippedEmote: '1' })
   const c = peer()
   await once(c.sock, 'connect')
   const d = peer()
@@ -163,8 +170,14 @@ test('production HTTP and room policy', { timeout: 20000 }, async (t) => {
   a.send({ type: 'start', loaded: true })
   const first = await start
   assert.equal(first.state.players[1].coins, 0)
+  assert.deepEqual(
+    first.state.players.map((p) => p.equippedEmote),
+    [6, 3],
+  )
   const live = b.wait((m) => m.state?.tick >= 0)
-  await live
+  const go = (await live).state
+  assert.equal(go.tick, 0)
+  for (const p of go.players) assert.deepEqual([p.distance, p.y, p.lane, p.rate], [0, 0, 1, 1])
   const later = b.wait((m) => m.state?.tick >= 4)
   b.send({ type: 'input', dir: 'right', estTick: 0, seq: 1, coins: 999, distance: 10000, powerMask: 15 })
   const p = (await later).state.players[1]
