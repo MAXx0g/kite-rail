@@ -9,7 +9,8 @@ export function intro(tick, out = {}) {
   out.live = tick >= 0
   out.fade = ease(t, 0, 0.44)
   out.numeral = ease(t, 0.29, 0.47)
-  out.hud = ease(t, 2.52, 2.98)
+  // Round the presentation clock to microseconds so timer drift cannot reveal the HUD early.
+  out.hud = ease(Math.round(t * 1e6), 2520000, 2980000)
   out.look = ease(t, 0.43, 0.62) * (1 - ease(t, 0.8, 1.14))
   out.flinch = ease(t, 0.54, 0.73) * (1 - ease(t, 0.81, 1.09))
   out.hop = Math.sin(Math.PI * ease(t, 0.62, 0.95))

@@ -31,7 +31,7 @@ try {
         for (const fn of pending) fn(t)
       }
     })
-    await p.goto(reduced ? new URL('../KITE-RAIL.html', import.meta.url).href : 'http://127.0.0.1:8080/')
+    await p.goto(reduced ? new URL('../KITE-RAIL.html', import.meta.url).href : process.env.BASE_URL || 'http://127.0.0.1:8080/')
     await p.evaluate(() => {
       at(0)
       at(100)

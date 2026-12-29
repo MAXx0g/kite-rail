@@ -1467,7 +1467,7 @@ body.preview #overlay {
   display: none;
 }
 #hud #badges {
-  --row: clamp(25px, 3.55dvh, 31px);
+  --row: 50px;
   position: relative;
   width: clamp(138px, 41vw, 184px);
   height: 0;
@@ -1532,8 +1532,8 @@ body.preview #overlay {
   display: grid;
   place-items: center;
   flex: none;
-  width: 19px;
-  height: 19px;
+  width: 23px;
+  height: 23px;
   border-radius: 50%;
   background: #430f43e8;
   border: 1.5px solid currentColor;

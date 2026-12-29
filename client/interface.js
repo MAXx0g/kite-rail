@@ -62,7 +62,8 @@ export function sheet(title, content = '', buttons = []) {
   $('panel').removeAttribute('data-page')
   if ($('overlay').hidden) opener = document.activeElement
   $('overlay').hidden = false
-  $('panel').innerHTML = '<h2 id="title">' + title + '</h2>' + content
+  $('panel').innerHTML = '<h2 id="title"></h2>' + content
+  $('title').textContent = title
   for (const b of buttons) button(...b)
   $('panel').scrollTop = 0
   $('home').inert = $('hud').inert = true
@@ -97,12 +98,10 @@ export function seats(room, index, id, bots, capacity, name, preview) {
     seat.className = you ? 'seat self' : 'seat'
     seat.style.setProperty('--seat', SEAT_COLORS[i])
     seat.innerHTML =
-      badge(i, runner, ready ? 'checked' : runner ? '' : 'empty') +
-      '<b>' +
-      (runner ? cleanName(you ? name : s?.name, character(runner).name) : '—') +
-      '</b><small>' +
-      tag +
-      '</small>'
+      badge(i, runner, ready ? 'checked' : runner ? '' : 'empty') + '<b></b><small>' + tag + '</small>'
+    seat.querySelector('b').textContent = runner
+      ? cleanName(you ? name : s?.name, character(runner).name)
+      : '—'
     seat.setAttribute(
       'aria-label',
       'ABCD'[i] + ' ' + tag + ' ' + seat.querySelector('b').textContent + (ready ? ' ready' : ''),
@@ -137,11 +136,9 @@ export function timeline(s, index, live) {
       who.swatch +
       '">' +
       badge(i, p.runnerId) +
-      '<b>' +
-      (p.rank ? ordinal(p.rank) + ' · ' : '') +
-      cleanName(p.name, who.name) +
-      (index === i ? ' · You' : '') +
-      '</b><small>' +
+      '<b data-runner="' +
+      i +
+      '"></b><small>' +
       (seconds / 20).toFixed(1) +
       's · ' +
       p.hits +
@@ -173,7 +170,17 @@ export function timeline(s, index, live) {
     }
     if (ties.length) html += '<p>Tie-break · ' + ties.join('<br>') + '</p>'
   }
-  return html
+  const template = document.createElement('template')
+  template.innerHTML = html
+  for (const node of template.content.querySelectorAll('[data-runner]')) {
+    const i = Number(node.dataset.runner),
+      p = s.players[i]
+    node.textContent =
+      (p.rank ? ordinal(p.rank) + ' · ' : '') +
+      cleanName(p.name, character(p.runnerId).name) +
+      (index === i ? ' · You' : '')
+  }
+  return template.content
 }
 export function celebrate() {
   for (let i = 0; i < 27; i++) {

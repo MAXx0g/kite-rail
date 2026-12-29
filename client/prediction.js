@@ -15,7 +15,12 @@ const poseKeys = [
   'springJump',
   'roof',
   'roofLane',
-  'blockedTrain',
+  'enteredFrom',
+  'bumpAt',
+  'bumpSide',
+  'trainStop',
+  'trainUntil',
+  'climb',
   'roofFall',
   'leftRoofAt',
 ]
@@ -35,10 +40,16 @@ export class Prediction {
     this.ghosts = state.players.map(() => ({}))
     this.ghostTick = state.tick
   }
-  receive(state, previous) {
+  receive(state, previous, pending = false) {
     const me = state.players[this.seat]
     if (previous && !state.over && !me.out) {
-      copyPose(me, previous)
+      // Once the server has reached the contact tick and acknowledged our
+      // inputs, correct either a new contact or a rejected prediction.
+      const differentContact = me.bumpAt !== previous.bumpAt || me.bumpSide !== previous.bumpSide
+      const settled = !pending && state.tick >= previous.bumpAt
+      if (differentContact && settled) {
+        this.progress = me.progress + Math.max(0, this.time - state.tick) * me.rate
+      } else copyPose(me, previous)
       me.y = me.roof + clearance(me, this.time)
     }
     if (this.samples.at(-1)?.tick === state.tick) this.samples.pop()
@@ -67,8 +78,10 @@ export class Prediction {
       while (next && route.rows[next - 1]?.tick > progress) next--
       while (route.rows[next]?.tick < progress) next++
       advanceSurface(me, tick, progress, route, next)
+      if (tick <= me.trainUntil) this.progress = me.trainStop
       landOnDeck(me, tick)
     }
+    if (this.tick <= me.trainUntil) this.progress = me.trainStop
     if (!me.out) me.y = me.roof + clearance(me, t)
     this.sampleGhosts(t)
     return t

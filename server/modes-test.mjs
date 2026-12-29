@@ -18,7 +18,7 @@ try {
   })
   p.on('requestfailed', (r) => errors.push(r.url().slice(0, 100)))
   p.setDefaultTimeout(65000)
-  await p.goto(offline ? new URL('../KITE-RAIL.html', import.meta.url).href : 'http://127.0.0.1:8080/')
+  await p.goto(offline ? new URL('../KITE-RAIL.html', import.meta.url).href : process.env.BASE_URL || 'http://127.0.0.1:8080/')
   await p.locator('#cover').waitFor({ state: 'hidden' })
   const tap = (sel) => p.locator(sel).tap()
   const drawer = (name) => p.locator('#panel').getByText(name, { exact: true }).tap()

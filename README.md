@@ -33,6 +33,7 @@ Use Node.js 22.13 or newer. Run these commands from the project folder.
 ```sh
 cd server
 npm ci
+npm run build
 npm start
 ```
 
@@ -40,7 +41,7 @@ On the computer, open http://localhost:8080. On phones connected to the same net
 
 1. Choose Knockout or Rush. Tap the **4P room** control and choose two, three or four seats. The host can enable **Fill empty seats with bots**, change difficulty or enable Signal vote in Knockout. Ready up again after changing room settings. On the offline page the size control sets the number of local rivals.
 2. Friends open the shared link or tap **Join code**, enter the code and choose **Join room**. Leave the room to return to local rivals.
-3. Swipe the runner or use the arrows to choose Aarav, Riya, Kabir, Zoya or Dev. Everyone has the same movement and hitboxes. Set a 2–14 character display name under **Name**. Tap a friend's seat to see their clothes, hat and trail. Once the required seats are ready the countdown begins. Tap the waiting button to undo Ready.
+3. Swipe the runner or use the arrows to choose Aarav, Riya, Kabir, Zoya or Dev. Everyone has the same movement and hitboxes. Set a 2–14 character display name under **Name**. Tap a friend's seat to see their clothes, hat and trail. The host authorizes the start. Once all required seats are ready the countdown begins. Tap the waiting button to undo Ready.
 4. After capture, tap a living runner's badge, **Prev** or **Next** to watch their race. Use **Results** for live standings. Choose **Rematch** on each phone to keep the room. Leaving while still racing forfeits the match. A lost socket has five seconds to reclaim its seat while the simulation continues.
 
 ### Racing together
@@ -49,7 +50,16 @@ In Knockout and Rush, the solid runner is the one to watch. Translucent rivals c
 
 After capture the reason appears at the top for 2.5 seconds. The spectator controls sit at the bottom above the phone's safe area. Switching changes the solid runner, visible obstacles, pickups, power timer and signature color dot together. Spacing between runners helps keep all three lanes readable on narrow displays. It has no effect on ranking.
 
-The server binds to all interfaces by default. Set HOST to 127.0.0.1 for local-only access or PORT to change the port. For public hosting use an HTTPS reverse proxy with WebSocket upgrades, set ORIGIN to the exact client origin, and use one server process for the in-memory room registry. Rooms do not survive a server restart. Keep the proxy idle timeout above the heartbeat interval. The client defaults to Socket.IO 4 on the page origin. Forward /socket.io/ including polling requests and WebSocket upgrades. For a separate Socket.IO server use its HTTP or HTTPS origin. An explicit ws or wss URL selects the legacy WebSocket protocol at /. To host the client separately serve the client folder statically and set a room-server meta tag in index.html to a trusted wss URL, or pass the WebSocket URL in the server query parameter. Use the same version on the server and client. Failed initial room connections fall back to bot play. Room lookup errors keep the code entry screen available.
+### Production hosting
+
+Build in `server/` with development dependencies installed. The build generates the only two public assets in `dist/client/` and embeds the same JavaScript in `KITE-RAIL.html`. Publish only those two assets for static hosting. The server imports shared rules privately, so the runtime still needs the project files. Never expose the repository as a static web root. The production server reads the release into memory at startup. Rebuild and restart to update it.
+
+Run one server process for the in-memory room registry. By default it listens on all interfaces on port 8080. Set `HOST=127.0.0.1` for a local-only server. For Render use `npm ci --include=dev && npm run build` as the build command and `npm start` at runtime with `server/` as the working directory. For public hosting set `ORIGIN` to the exact HTTPS game origin without a trailing slash. Forward Socket.IO polling and upgrades at `/socket.io/` and the legacy WebSocket upgrade at `/`. HTTPS uses secure WebSockets. Keep the proxy timeout above the heartbeat interval. Enable `TRUST_PROXY=1` only behind an exclusive reverse proxy that appends or overwrites the final client address in X-Forwarded-For. Direct connections otherwise use the socket address.
+
+Hosted play uses the same host for room connections. A same-host `?server=wss://your-host/` selects the legacy WebSocket protocol. The standalone file defaults to offline play. For multiplayer open the hosted link. File origins are opaque and the server rejects them by default.
+
+The defaults allow 48 rooms, 192 connections in total and 16 per IP across both transports. Idle lobbies expire after 15 minutes. Lower the limits with `MAX_ROOMS`, `MAX_CONNECTIONS_PER_IP` and `ROOM_IDLE_MS`. The server refuses new rooms above 384 MiB resident memory. Monitor real traffic and keep asset builds separate from gameplay. A process restart clears rooms. The server determines race progress and awards from inputs. Cosmetic IDs are checked against the catalog, but local unlocks and wallet data are device saves. Obfuscation makes source harder to read. Keep secrets on the server.
+
 
 ## Controls and scoring
 
@@ -99,6 +109,8 @@ Run `node render-test.mjs` from `server` for the offline graphics controls. With
 ## Verification and packaging
 
 See [v2 verification](V2-QA.md) for the tested flows and limitations. Run `node v2-check.mjs` and `node v2-check.mjs --offline` from `server` to check custom names, daily claims, store purchases, room sizes, capture, spectating and payouts.
+
+For automated browser QA, start `npm run dev` on loopback port 8080 and a separate production server with `PORT=8091 HOST=127.0.0.1 npm start` (PowerShell users can set those environment variables before starting). The explicit dev command enables raw module access for rendering and latency probes on loopback only. It cannot be used in production mode. Run `npm run qa:release` against production to inspect Chrome network traffic, script sources, audio contexts and offline loading. Run `npm run qa:browser` to execute the browser and multiplayer scripts in sequence. Results are in `test-output/browser-suite.log`.
 
 From server, run npm run check for TypeScript and npm test for deterministic rule tests and a real four-socket match on a temporary loopback port. With the server running, npm run smoke uses installed Chrome via Playwright. Run npm run build to regenerate the standalone file, then node offline-test.mjs to exercise it with networking disabled. Browser tests write screenshots under test-output.
 

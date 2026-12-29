@@ -164,10 +164,20 @@ export class Online {
         const ack = p.lastAckSeq ?? p.seq
         this.seq = Math.max(this.seq, ack)
         // Include the referee's three-tick burst queue in the expiry window.
-        while (this.pending.length && (reset || p.out || s.over ||
-          this.pending[0].seq <= ack || s.tick - this.pending[0].estTick > 15))
+        while (
+          this.pending.length &&
+          (reset ||
+            p.out ||
+            s.over ||
+            this.pending[0].seq <= ack ||
+            s.tick - this.pending[0].estTick > 15)
+        )
           this.pending.shift()
-        this.prediction.receive(s, !reset && this.game.state.players[this.index])
+        this.prediction.receive(
+          s,
+          !reset && this.game.state.players[this.index],
+          this.pending.length > 0,
+        )
         this.game = {
           prediction: this.prediction,
           localIndex: this.index,
@@ -203,7 +213,16 @@ export class Online {
     }
     if (this.legacy) {
       ws.onopen = opened
-      ws.onmessage = (e) => receive(JSON.parse(e.data))
+      ws.onmessage = (e) => {
+        let packet
+        try {
+          packet = JSON.parse(e.data)
+        } catch {
+          return ws.close()
+        }
+        if (!packet || typeof packet.type !== 'string') return ws.close()
+        receive(packet)
+      }
       ws.onclose = disconnected
     } else {
       ws.on('connect', opened)
@@ -222,8 +241,13 @@ export class Online {
     if (p.out || s.over || s.tick < 0 || this.lost || this.pending.length >= 12) return
     const estTick = Math.floor(this.frame(now))
     const a = {
-      type: 'input', dir, seq: ++this.seq, timestamp: now, estTick,
-      tickSeq: this.prediction.physics.seq, tickTime: this.prediction.physics.timestamp,
+      type: 'input',
+      dir,
+      seq: ++this.seq,
+      timestamp: now,
+      estTick,
+      tickSeq: this.prediction.physics.seq,
+      tickTime: this.prediction.physics.timestamp,
     }
     this.pending.push(a)
     move(p, dir, a.estTick)

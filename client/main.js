@@ -53,7 +53,19 @@ function syncIdentity() {
 }
 const transition = {}
 const params = new URLSearchParams(location.search)
-const endpoint = params.get('server') || document.querySelector('meta[name=room-server]')?.content
+const configured = document.querySelector('meta[name=room-server]')?.content
+function roomEndpoint(value) {
+  if (!value) return
+  try {
+    const url = new URL(value)
+    if (!['ws:', 'wss:', 'http:', 'https:'].includes(url.protocol) || url.username || url.password)
+      return
+    if (location.protocol === 'https:' && !['https:', 'wss:'].includes(url.protocol)) return
+    if (location.protocol === 'file:' || url.host === location.host || value === configured)
+      return url.href
+  } catch {}
+}
+const endpoint = roomEndpoint(params.get('server')) || roomEndpoint(configured)
 const hosted = location.protocol !== 'file:' || !!endpoint
 const opts = {
   music: true,
@@ -500,7 +512,9 @@ function dock() {
       ? 'Waiting for players (' + readyCount() + '/' + (fillBots ? friendCount() : capacity) + ') · Undo'
       : bots
         ? 'Start bot match'
-        : 'Ready · Start match',
+        : room?.hostIndex === client?.index
+          ? 'Ready · Start match'
+          : 'Ready',
   )
   $('bot').disabled = loading || (!room && manualRoom)
   const multi = competitive(selected)
@@ -592,6 +606,7 @@ function joinSheet(code = '', error = '') {
       label('error', 'Enter a six-character room code.')
       return
     }
+    if (!/^[A-HJ-NP-Z2-9]{6}$/.test(field.value)) return label('error', 'Code not found.')
     connect({ type: 'join', code: field.value }, true)
   }
   field.onkeydown = (e) => {
@@ -805,7 +820,11 @@ function localStart(type) {
   start()
 }
 function ready() {
-  client.send({ type: 'ready', ...identityPacket(), loaded: !room.seats[client.index].ready })
+  client.send({
+    type: room.hostIndex === client.index ? 'start' : 'ready',
+    ...identityPacket(),
+    loaded: !room.seats[client.index].ready,
+  })
 }
 $('bot').onclick = () =>
   manualRoom && room ? ready() : localStart(selected === 'classic' ? 'bot' : selected)
@@ -1005,9 +1024,8 @@ $('exitWatch').onclick = () => {
 }
 $('results').onclick = () => {
   liveBoard = true
-  sheet('Live standings', '<div id="live">' + timeline(client.game.state, roundSeat, true) + '</div>', [
-    ['Back to race', resume, 'primary'],
-  ])
+  sheet('Live standings', '<div id="live"></div>', [['Back to race', resume, 'primary']])
+  $('live').replaceChildren(timeline(client.game.state, roundSeat, true))
 }
 function hud(s, p, tick) {
   const t = s.tick,
@@ -1112,7 +1130,7 @@ function hud(s, p, tick) {
     clock.textContent = pad(Math.floor(elapsed / 60)) + ':' + pad(elapsed % 60)
     clock.className =
       'glass' + (rush || (timed && seconds >= 75) ? ' danger' : timed && seconds >= 70 ? ' warn' : '')
-    if (liveBoard && $('live')) $('live').innerHTML = timeline(s, roundSeat, true)
+    if (liveBoard && $('live')) $('live').replaceChildren(timeline(s, roundSeat, true))
   }
   let event = ''
   if (rush && t >= 0 && t < 55) event = 'Rush · 1 hit = out'
@@ -1252,11 +1270,12 @@ function finish(s) {
         '</p>' +
         note,
     )
-  else
-    sheet(
-      ordinal(me.rank) + ' place',
-      '<b class="' + (win ? '' : 'loss') + '">' + why + '</b>' + timeline(s, roundSeat, false) + note,
-    )
+  else {
+    sheet(ordinal(me.rank) + ' place', '<b class="' + (win ? '' : 'loss') + '"></b>' + note)
+    const resultLabel = $('panel').querySelector('b')
+    resultLabel.textContent = why
+    resultLabel.after(timeline(s, roundSeat, false))
+  }
   const pay = bankReward(s)
   $('panel').insertAdjacentHTML(
     'beforeend',
@@ -1327,7 +1346,9 @@ function run(now) {
   consumeInput(state, tick, now)
   if (state.players[watch].out) {
     fallAt ||= now
-    if (!state.over && now - fallAt >= 2200) nextWatch()
+    // Only the local capture owns the outro. Keep the spectator controls
+    // available when the watched runner is eliminated.
+    if (!state.over && (watch !== roundSeat || now - fallAt >= 2200)) nextWatch()
   }
   hideIf('captureTitle', !fallAt || now - fallAt < 550)
   $('hud').classList.toggle('captured', !!fallAt)

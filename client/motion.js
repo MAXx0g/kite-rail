@@ -121,6 +121,11 @@ export class Motion {
       this.x = target
       this.velocity = 0
     }
+    const bumpAge = tick - p.bumpAt
+    this.sideBump =
+      p.bumpSide && bumpAge >= 0 && bumpAge < 6
+        ? p.bumpSide * Math.sin(Math.PI * Math.sqrt(bumpAge / 6))
+        : 0
     this.air = jumping ? clamp(jumpAge / duration) : 0
     this.jump = 4 * this.air * (1 - this.air)
     this.launch = jumping ? 1 - smooth(jumpAge / 4) : 0
@@ -142,7 +147,7 @@ export class Motion {
         ? smooth((slideAge + 0.5) / 2.4) * (1 - smooth((slideAge - 13) / 3))
         : 0
     this.dodge = this.dodgeTime < 0.32 ? Math.sin(Math.PI * Math.pow(this.dodgeTime / 0.32, 0.72)) : 0
-    this.bank = (-this.direction * this.dodge * Math.PI * 22) / 180
+    this.bank = (-this.direction * this.dodge * Math.PI * 22) / 180 + 0.33 * this.sideBump
     this.hop = up || this.slide > 0 ? 0 : 0.176 * this.dodge
     this.stumble = this.stumbleTime < 0.68 ? Math.sin((Math.PI * this.stumbleTime) / 0.68) : 0
     this.glance =

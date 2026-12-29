@@ -33,6 +33,7 @@ export function cleanName(value, fallback = '') {
   const letters = Array.from(
     value
       .normalize('NFC')
+      .replace(/<[^>]*>/g, '')
       .replace(/[^\p{L}\p{M}\p{N} _-]/gu, '')
       .replace(/ +/g, ' ')
       .trim(),

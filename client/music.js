@@ -214,8 +214,14 @@ export function prepareScore() {
       resolve(compose())
     }
     try {
+      // Production embeds a separately compiled worker. The obfuscator's
+      // string table lives outside compose() and cannot travel via toString.
       const script =
-        'const pcm=(' + compose.toString() + ')();postMessage(pcm,Object.values(pcm).map(p=>p.buffer))'
+        typeof __SCORE_WORKER__ === 'string'
+          ? __SCORE_WORKER__
+          : 'const pcm=(' +
+            compose.toString() +
+            ')();postMessage(pcm,Object.values(pcm).map(p=>p.buffer))'
       url = URL.createObjectURL(new Blob([script], { type: 'text/javascript' }))
       worker = new Worker(url)
       worker.onmessage = (e) => {

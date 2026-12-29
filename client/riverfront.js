@@ -373,7 +373,7 @@ export function hardware(g, m, batch, scene, glow) {
           add(x, -0.039, z, 0.158, 0.029, 12)
         }
       }
-    for (let z = 12; z > -76; z -= 12)
+    for (let z = 36; z > -76; z -= 12)
       for (let s of [-1, 1]) {
         add(s * 4.21, 0.83, z, 0.11, 1.66, 0.76)
         add(s * 4.21, 7.9, z, 0.11, 1.43, 0.76)
@@ -418,7 +418,7 @@ export function hardware(g, m, batch, scene, glow) {
 function contactWires(group) {
   group(1, 0x30233a, 2, (add) => {
     for (let s of [-1, 1])
-      for (let z = 12; z > -94; z -= 12) {
+      for (let z = 36; z > -94; z -= 12) {
         const x = s * 2.49
         add(x, 7.75, z, 0.061, 1.31, 0.06)
         for (let j = 0; j < 8; j++) {

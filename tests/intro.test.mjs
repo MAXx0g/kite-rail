@@ -14,6 +14,7 @@ test('cinematic holds the lobby, pivots, settles and hands off exactly on the re
     const step = intro(t + 0.25).travel - intro(t).travel
     assert.ok(step >= 0 && step < 0.01251)
   }
+  assert.equal(intro(-9.6 + 1e-9).hud, 0)
   const end = intro(0)
   assert.ok(canSteer(0) && end.live && end.hud === 1 && end.run === 1 && end.turn === 1)
   assert.ok(Math.abs(stridePhase(-0.0001, (intro(-0.0001).travel - end.travel) * 18)) < 0.001)

@@ -1,5 +1,6 @@
 import { createServer } from 'node:http'
-import { readFile } from 'node:fs/promises'
+import { development, allowedOrigin, securityHeaders, serve } from './http.ts'
+import { MAX_ROOMS, MAX_PACKET, IDLE_MS, reserve, hasCapacity, validPacket, alphabet } from './policy.ts'
 import { randomInt, randomUUID } from 'node:crypto'
 import { WebSocketServer, WebSocket } from 'ws'
 import { Server } from 'socket.io'
@@ -26,6 +27,8 @@ type Seat = {
 }
 type Room = {
   code: string
+  activity: number
+  authorized?: Seat
   host?: Seat
   seats: (Seat | null)[]
   fillBots: boolean
@@ -37,49 +40,47 @@ type Room = {
   start: number
 }
 const rooms = new Map<string, Room>()
-const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-const types: Record<string, string> = {
-  html: 'text/html',
-  css: 'text/css',
-  js: 'text/javascript',
-  png: 'image/png',
-  woff2: 'font/woff2',
-  svg: 'image/svg+xml',
-  txt: 'text/plain',
-}
-const http = createServer(async (req, res) => {
-  const path = req.url!.split('?')[0]
-  const file = path === '/' ? '/index.html' : path
-  const mime = types[file.split('.').pop()!]
-  if (mime && /^\/(vendor\/)?[a-zA-Z0-9_.-]+$/.test(file)) {
-    try {
-      const data = await readFile(new URL('../client' + file, import.meta.url))
-      res.writeHead(200, {
-        'Content-Type': mime,
-        'X-Content-Type-Options': 'nosniff',
-        'Cache-Control': file.startsWith('/vendor/') ? 'public,max-age=86400' : 'no-cache',
-      })
-      res.end(data)
-      return
-    } catch {}
-  }
-  res.writeHead(404).end()
-})
+const http = createServer(serve)
+http.maxConnections = 320
+http.headersTimeout = 10000
+http.requestTimeout = 15000
+http.keepAliveTimeout = 5000
 const io = new Server(http, {
   serveClient: false,
   destroyUpgrade: false,
-  maxHttpBufferSize: 1024,
+  maxHttpBufferSize: MAX_PACKET,
+  connectTimeout: 5000,
   pingInterval: 2500,
   pingTimeout: 3000,
-  allowRequest: (req, done) =>
-    done(null, !process.env.ORIGIN || req.headers.origin === process.env.ORIGIN),
+  allowRequest: (req, done) => done(null, allowedOrigin(req) && hasCapacity(req)),
+})
+// Socket.IO replaces the original request listener, so install these after attach.
+http.prependListener('request', (req, res) => {
+  for (const [key, value] of Object.entries(securityHeaders(req))) res.setHeader(key, value)
+})
+io.engine.on('headers', (headers, req) => Object.assign(headers, securityHeaders(req)))
+io.engine.on('connection', (conn) => {
+  const release = reserve(conn.request)
+  if (!release) return conn.close(true)
+  conn.once('close', release)
+  // Include transport packets which never reach the game event handler.
+  let credit = 64,
+    stamp = Date.now()
+  conn.on('packet', (packet: { type: string; data?: unknown }) => {
+    if (packet.type !== 'message') return
+    const now = Date.now()
+    credit = Math.min(64, credit + Math.max(0, now - stamp) * 0.035) - 1
+    stamp = now
+    if (credit < 0 || typeof packet.data !== 'string') conn.close(true)
+  })
 })
 // The original root WebSocket endpoint and Engine.IO share the HTTP listener.
 const wss = new WebSocketServer({
   noServer: true,
-  maxPayload: 1024,
+  maxPayload: MAX_PACKET,
   perMessageDeflate: false,
-  verifyClient: ({ origin }: { origin: string }) => !process.env.ORIGIN || origin === process.env.ORIGIN,
+  verifyClient: ({ req }: { req: import('node:http').IncomingMessage }) =>
+    allowedOrigin(req) && hasCapacity(req),
 })
 http.on('upgrade', (req, socket, head) => {
   if (req.url?.startsWith('/socket.io/')) return
@@ -143,7 +144,11 @@ function resize(r: Room, size: number) {
   return true
 }
 function lobby(r: Room) {
-  if (!r.host?.ws) r.host = r.seats.find((s): s is Seat => !!s?.ws)
+  if (!r.host?.ws) {
+    r.host = r.seats.find((s): s is Seat => !!s?.ws)
+    r.authorized = undefined
+    if (r.host) r.host.ready = false
+  }
   broadcast(r, {
     type: 'room',
     hostIndex: r.host ? r.seats.indexOf(r.host) : -1,
@@ -156,10 +161,16 @@ function lobby(r: Room) {
     fillBots: r.fillBots,
     bots: botPreviews(r),
     seats: r.seats.map((s) =>
-      s ? {
-        presenceId: s.presenceId,
-        online: !!s.ws, ready: s.ready, runnerId: s.runnerId, name: s.name, gear: s.gear,
-      } : null,
+      s
+        ? {
+            presenceId: s.presenceId,
+            online: !!s.ws,
+            ready: s.ready,
+            runnerId: s.runnerId,
+            name: s.name,
+            gear: s.gear,
+          }
+        : null,
     ),
   })
 }
@@ -179,7 +190,9 @@ function snapshot(r: Room, full = false) {
 }
 function maybeBegin(r: Room) {
   if (r.game && !r.game.state.over) return
+  if (!r.host?.ws || r.authorized !== r.host || !r.host.ready) return
   if (!r.seats.some(Boolean) || !r.seats.every((s) => (s ? s.ws && s.ready : r.fillBots))) return
+  r.authorized = undefined
   const bots = botPreviews(r)
   const game = (r.game = match(randomInt(2 ** 32), r.seats.length, r.vote, r.preset, {
     mode: r.mode,
@@ -226,6 +239,7 @@ function advance(r: Room, now: number) {
         p.seq = action.seq
         move(p, action.dir, seat.last)
       }
+    if (g.state.over) r.activity = now
     if (g.state.tick % 2 === 0 || g.state.over) broadcast(r, snapshot(r))
   }
 }
@@ -245,7 +259,10 @@ io.on('connection', (socket) => {
   socket.on('rail', session.receive)
   socket.once('disconnect', session.leave)
 })
-wss.on('connection', (ws) => {
+wss.on('connection', (ws, req) => {
+  const release = reserve(req)
+  if (!release) return ws.terminate()
+  ws.once('close', release)
   const session = accept({ write: (packet) => writeLegacy(ws, packet), close: (code) => ws.close(code) })
   let alive = true
   const timer = setInterval(() => {
@@ -255,7 +272,8 @@ wss.on('connection', (ws) => {
   }, 3000)
   ws.on('pong', () => (alive = true))
   ws.on('error', () => ws.terminate())
-  ws.on('message', (raw) => {
+  ws.on('message', (raw, binary) => {
+    if (binary) return ws.close(1003)
     let packet
     try {
       packet = JSON.parse(raw.toString())
@@ -281,19 +299,24 @@ function accept(ws: Peer) {
     budget = Math.min(45, budget + (now - stamp) * 0.025) - 1
     stamp = now
     if (budget < 0) return ws.close(1008)
-    if (!m || typeof m !== 'object') return
+    if (!validPacket(m)) {
+      if (!room) error(m?.type === 'join' ? 'Room not found. Check the code.' : 'Invalid room request.')
+      return
+    }
     if (!room) {
       let index: number
       if (m.version !== VERSION) return error('Track changed. Reload to play.')
       let r = rooms.get(m.code)
       if (m.type === 'create') {
-        if (rooms.size >= 1000) return error('Rooms full. Try again later.')
+        if (rooms.size >= MAX_ROOMS || process.memoryUsage().rss > 384 * 1024 * 1024)
+          return error('Rooms full. Try again later.')
         let code
         do {
           code = Array.from({ length: 6 }, () => alphabet[randomInt(alphabet.length)]).join('')
         } while (rooms.has(code))
         r = {
           code,
+          activity: now,
           seats: Array(capacity(m.capacity)).fill(null),
           fillBots: m.fillBots === true,
           game: null,
@@ -332,6 +355,7 @@ function accept(ws: Peer) {
         r.seats[index] = seat
       }
       room = r
+      r.activity = now
       clearTimeout(timer)
       const inMatch = sendSeat(r, seat)
       lobby(r)
@@ -344,6 +368,7 @@ function accept(ws: Peer) {
     if (index < 0) return
     advance(r, now)
     const g = r.game
+    if (m.type !== 'input') r.activity = now
     if (m.type === 'configure' || m.type === 'vote') {
       if ((g && !g.state.over) || r.host !== seat || seat.ready) {
         lobby(r)
@@ -356,6 +381,7 @@ function accept(ws: Peer) {
         if (m.mode !== undefined) r.mode = m.mode === 'rush' ? 'rush' : 'classic'
         if (r.mode === 'rush') r.vote = false
       } else if (r.mode === 'classic' && typeof m.enabled === 'boolean') r.vote = m.enabled
+      r.authorized = undefined
       for (const s of r.seats) if (s) s.ready = false
       lobby(r)
       return
@@ -364,7 +390,11 @@ function accept(ws: Peer) {
       Object.assign(seat, appearance(m, seat))
       lobby(r)
     }
-    if (m.type === 'ready' && (!g || g.state.over)) {
+    if (m.type === 'start' && r.host !== seat) return
+    if ((m.type === 'ready' || m.type === 'start') && (!g || g.state.over)) {
+      // Older clients use the host's Ready button as their start request.
+      // Guests can acknowledge readiness but cannot authorize the round.
+      if (r.host === seat) r.authorized = m.loaded ? seat : undefined
       if (!seat.ready) Object.assign(seat, appearance(m, seat))
       seat.ready = m.loaded === true
       lobby(r)
@@ -420,6 +450,17 @@ setInterval(() => {
   const now = Date.now()
   for (const r of rooms.values()) {
     advance(r, now)
+    if ((!r.game || r.game.state.over) && now - r.activity > IDLE_MS) {
+      rooms.delete(r.code)
+      for (const seat of r.seats)
+        if (seat?.ws) {
+          const peer = seat.ws
+          seat.ws = null
+          peer.write({ type: 'error', message: 'Room expired after inactivity.' })
+          peer.close(1001)
+        }
+      continue
+    }
     for (let i = 0; i < r.seats.length; i++) {
       const s = r.seats[i]
       if (s && !s.ws && s.until <= now) {
@@ -431,7 +472,11 @@ setInterval(() => {
     if (!r.seats.some(Boolean)) rooms.delete(r.code)
   }
 }, 10).unref()
-http.listen(Number(process.env.PORT || 8080), process.env.HOST || '0.0.0.0', () => {
-  const bound = http.address()
-  console.log('KITE RAIL listening on port', bound && typeof bound === 'object' ? bound.port : bound)
-})
+http.listen(
+  Number(process.env.PORT || 8080),
+  development ? '127.0.0.1' : process.env.HOST || '0.0.0.0',
+  () => {
+    const bound = http.address()
+    console.log('KITE RAIL listening on port', bound && typeof bound === 'object' ? bound.port : bound)
+  },
+)

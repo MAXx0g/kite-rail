@@ -1,11 +1,11 @@
-import { trains, centerZ, lengthOf } from './train.js'
+import { trains, centerZ, lengthOf, widthOf, isTrain } from './train.js'
 import { active } from './powers.js'
 import { LANE_CENTERS, LANE_WIDTH } from './lanes.js'
 import * as T from './vendor/three.module.min.js'
 import { paint, luminous, metricUV } from './textures.js'
 
 import { bevel } from './bevel.js'
-import { trolleyRate } from './course.js'
+import { trolleyRate, MAX_SPEED } from './course.js'
 import { groupParts, addPart, allocateParts } from './hazard-batch.js'
 export function softSpot() {
   return paint(128, 128, (c) => {
@@ -72,7 +72,7 @@ export function obstacles(scene, m) {
   }
   const bolt = new T.CylinderGeometry(0.5, 0.5, 1, 6).rotateX(Math.PI / 2)
   const round = new T.SphereGeometry(0.5, 10, 7)
-  // Recipes are built once. Every repeated part shares a draw across all five rows.
+  // Recipes share instanced draws across the entire visible route.
   const recipes = {
       c: [],
       b: [],
@@ -362,16 +362,17 @@ export function obstacles(scene, m) {
   function coach(kind, part) {
     const z = centerZ(part),
       len = lengthOf(part)
-    const height = part.deckTopY - part.minY - 0.14
-    add(kind, iron, 0, part.minY + height / 2, z, 2.16, height, len)
-    add(kind, amber, 0, 1.4, z, 2.18, 1.71, len)
-    add(kind, iron, 0, part.deckTopY - 0.07, z, 2.21, 0.14, len)
+    const height = part.maxY - part.minY - 0.14,
+      width = widthOf(part)
+    add(kind, iron, 0, part.minY + height / 2, z, width - 0.05, height, len)
+    add(kind, amber, 0, 1.4, z, width - 0.03, 1.71, len)
+    add(kind, iron, 0, part.deckTopY - 0.07, z, width, 0.14, len)
     for (let s of [-1, 1]) {
       add(kind, emissive, s * 1.036, part.deckTopY, z, 0.054, 0.039, len, 0, 0, cube, 0xffd143)
       add(kind, iron, s * 0.94, 1.43, z + len / 2 + 0.044, 0.117, 1.89, 0.13)
       add(kind, emissive, s * 0.73, 2.18, z + len / 2 + 0.071, 0.25, 0.129, 0.043, 0, 0, cube, 0xff3814)
       for (let j = 0; j < 6; j++)
-        add(kind, iron, s * 1.088, 1.46, z + ((j - 2.5) * len) / 6, 0.086, 1.71, 0.098)
+        add(kind, iron, s * (width / 2 - 0.043), 1.46, z + ((j - 2.5) * len) / 6, 0.086, 1.71, 0.098)
       for (let f of [-1, 1])
         add(kind, iron, s * 0.718, 0.307, z + f * (len / 2 - 0.77), 0.23, 0.56, 0.56, 0, 0, axle)
     }
@@ -389,7 +390,7 @@ export function obstacles(scene, m) {
     0,
     coupler.minY + thickness / 2,
     centerZ(coupler),
-    1.26,
+    widthOf(coupler),
     thickness,
     lengthOf(coupler),
   )
@@ -402,7 +403,7 @@ export function obstacles(scene, m) {
     0,
     ramp.minY + rise / 2 - 0.06 / Math.cos(incline),
     centerZ(ramp),
-    2.17,
+    widthOf(ramp),
     0.12,
     slopeLength,
     0,
@@ -439,6 +440,29 @@ export function obstacles(scene, m) {
         0xc8ff87,
       )
   }
+  // Measure the rearmost (negative local Z) vertex envelope once, before
+  // batching. Spinning pickups can turn their full X span into depth.
+  const depth = Object.create(null)
+  const bounds = new T.Box3()
+  let maxDepth = 0
+  for (const [kind, parts] of Object.entries(recipes)) {
+    let extent = 0
+    for (const part of parts) {
+      if (!part.shape.boundingBox) part.shape.computeBoundingBox()
+      bounds.copy(part.shape.boundingBox).applyMatrix4(part.matrix)
+      const { min, max } = bounds
+      const radius = Math.hypot(
+        Math.max(Math.abs(min.x), Math.abs(max.x)),
+        Math.max(Math.abs(min.z), Math.abs(max.z)),
+      )
+      extent = Math.max(extent, radius)
+    }
+    depth[kind] = extent
+    maxDepth = Math.max(maxDepth, extent)
+  }
+  // Course validation bounds collectible offsets to nine ticks in either direction.
+  const rowTail = maxDepth + (9 * MAX_SPEED) / 20
+  let retireAt = 26
   groupParts(
     recipes,
     batches,
@@ -452,11 +476,10 @@ export function obstacles(scene, m) {
     ]),
   )
   for (const b of batches) {
-    // Six visible decision rows plus the departing roof. A row can emit
-    // seven coins, one power-up and an extra gate frame on every lane.
+    // Include trailing rows, tight combos, plus the vote overlay.
     const count = (kind) => recipes[kind].reduce((n, r) => n + Number(r.b === b), 0)
     b.capacity =
-      7 *
+      12 *
       (count('kite') +
         7 * count('coin') +
         Math.max(...['shield', 'magnet', 'spring', 'surge'].map(count)) +
@@ -480,6 +503,8 @@ export function obstacles(scene, m) {
     rotation = new T.Matrix4()
   let flash = 1
   function stamp(kind, x, y, z, turn = 0) {
+    const entityBackZ = z - depth[kind]
+    if (entityBackZ > retireAt) return
     base.makeRotationY(turn).setPosition(x, y, z)
     for (const item of recipes[kind]) {
       const instance = item.b.mesh
@@ -512,7 +537,8 @@ export function obstacles(scene, m) {
     pose.updateMatrix()
     return { tint, matrix: pose.matrix.clone() }
   })
-  return (track, t, d, index, p, clock = t, glints) => {
+  return (track, t, d, index, p, clock = t, glints, cameraZ = 5.62) => {
+    retireAt = Math.max(26, cameraZ + 16)
     m.breakTrack?.(-1, 0)
     flash = t % 10 < 5 ? 1 : -1
     rotation.makeRotationX(t * 1.2)
@@ -524,33 +550,24 @@ export function obstacles(scene, m) {
         floor.setMatrixAt(floor.count++, zone.matrix)
       }
     }
-    for (let i = -1; i < 6; i++) {
-      if (index + i < 0) continue
-      const row = track?.rows[index + i]
-      if (!row || row.z - d >= 80 || (row.slot && clock < 760)) break
+    const rows = track?.rows
+    let first = Math.min(index, rows?.length || 0)
+    while (first > 0 && d - rows[first - 1].z - rowTail <= retireAt) first--
+    for (let i = first; i < (rows?.length || 0); i++) {
+      const row = rows[i]
+      if (row.z - d >= 80 + (9 * MAX_SPEED) / 20 || (row.slot && clock < 760)) break
       const z = d - row.z
-      const train = row.variant === 'roof'
-      if (z > 15) continue
+      if (z - rowTail > retireAt) continue
+      const taken = p?.taken?.[row.tick] || 0
+      const train = isTrain(row)
       for (let lane = 0; lane < 3; lane++) {
         const x = LANE_CENTERS[lane]
         let h = row.pattern[lane]
-        // Only cut away a struck car, never a good landing or the gap.
-        if (
-          train &&
-          lane === p?.lane &&
-          (p.blockedTrain === row.tick || (h === 'w' && z > 0 && p.roofLane !== lane))
-        )
-          continue
+        if (z < -80) break
         if (train && row.ramp === lane) stamp('roof', x, 0, z)
         if (h === '.') continue
-        if (
-          i < 0 &&
-          ((p?.smashTick === p?.contactTick && lane === p?.lane) ||
-            !(train || (row.variant === 'gap' && z < 3)))
-        )
-          continue
         if (h === 't') {
-          stamp('t', x, 0, z - trolleyRate(row.tick) * Math.max(0, row.tick - t))
+          stamp('t', x, 0, z - trolleyRate(row.tick) * (row.tick - t))
           continue
         }
         if (train && h === 'w') h = 'wagon'
@@ -565,9 +582,11 @@ export function obstacles(scene, m) {
       if (row.items)
         for (let j = 0; j < row.items.length; j++) {
           const pickup = row.items[j]
-          if (pickup.tick <= t || pickup.z - d >= 68) continue
+          if (taken & (1 << j) || pickup.z - d >= 68 || d - pickup.z - depth[pickup.kind] > retireAt)
+            continue
           const power = pickup.kind !== 'coin'
-          const pull = !power && active(p, 'magnet') ? Math.max(0, 1 - (pickup.z - d) / 14) : 0
+          const pull =
+            !power && pickup.z >= d && active(p, 'magnet') ? Math.max(0, 1 - (pickup.z - d) / 14) : 0
           const x = T.MathUtils.lerp(
             LANE_CENTERS[pickup.lane],
             LANE_CENTERS[p?.lane ?? pickup.lane],
@@ -594,7 +613,7 @@ export function obstacles(scene, m) {
             power ? Math.sin(t * 0.107) * 0.67 : t * 0.152 + j * 0.51,
           )
         }
-      if (i < 0) continue
+      if (z < -80 || taken & 0x1000) continue
       const h = row.pattern[row.token]
       stamp(
         'kite',

@@ -2,7 +2,7 @@ import { LANE_CENTERS, GROUND_Y } from './lanes.js'
 import * as T from './vendor/three.module.min.js'
 import { materials } from './textures.js'
 import { bridge } from './bridge.js'
-import { Motion, nearMiss } from './motion.js'
+import { Motion, nearMiss, clearance } from './motion.js'
 import { sound } from './audio.js'
 import { runner, wardrobe } from './runner.js'
 import { rivals } from './rivals.js'
@@ -16,6 +16,15 @@ import { environment } from './atmosphere.js'
 import { effects } from './effects.js'
 import { presence, lantern } from './presence.js'
 
+import {
+  contactPart,
+  rampHeight,
+  trains,
+  runnerRadius,
+  stepTolerance,
+  noseClearance,
+  isTrain,
+} from './train.js'
 import { intro, ease, stridePhase } from './intro.js'
 import { finish } from './finish.js'
 
@@ -435,16 +444,41 @@ export function createScene(canvas, initial = 1) {
       state = game.state
     const t = Math.max(0, tick),
       progress =
-        game.prediction && seat === game.localIndex && !busted
-          ? game.prediction.progress
-          : trial
-            ? state.progress +
-              Math.max(0, tick - state.tick) * (tick < state.slowUntil ? 0.64 : 1 + state.flow)
-            : state.tick < 0 || p.progress == null
-              ? t
-              : p.progress + (busted ? 0 : Math.max(0, tick - state.tick) * (p.rate || 1)),
-      d = trial ? Math.min(1000, distance(progress, game.track)) : distance(progress, game.track),
-      phase = stridePhase(cinematic ? tick : t, d + pre)
+        Math.floor(tick) <= p.trainUntil
+          ? p.trainStop
+          : game.prediction && seat === game.localIndex && !busted
+            ? game.prediction.progress
+            : trial
+              ? state.progress +
+                Math.max(0, tick - state.tick) * (tick < state.slowUntil ? 0.64 : 1 + state.flow)
+              : state.tick < 0 || p.progress == null
+                ? t
+                : p.progress + (busted ? 0 : Math.max(0, tick - state.tick) * (p.rate || 1)),
+      travelZ = distance(progress, game.track)
+    let d = trial ? Math.min(1000, travelZ) : travelZ
+    // Between 20 Hz contacts the interpolated camera must not advance
+    // into the nose, or a rising deck move through the runner's shoes.
+    if (
+      p.enteredFrom < 0 &&
+      !p.climb &&
+      p.roof + clearance(p, tick) < trains[p.lane].wagon.maxY - stepTolerance
+    ) {
+      for (let i = next - 1; i <= next; i++) {
+        const row = route.rows[i]
+        if (!isTrain(row)) continue
+        const train = trains[p.lane]
+        const part = contactPart(row, p.lane, d - row.z)
+        if (
+          !part ||
+          part === train.ramp ||
+          part === train.coupler ||
+          (part === train.first && p.roofLane === p.lane)
+        )
+          continue
+        d = Math.min(d, row.z + part.minZ - noseClearance)
+      }
+    }
+    const phase = stridePhase(cinematic ? tick : t, d + pre)
     const night = game.track.mode === 'free' ? T.MathUtils.smoothstep(d, 350, 2100) : 0
     lighting(night)
     if (trial && tick >= 0) replay(game, t, d, reset || t < 1)
@@ -472,7 +506,32 @@ export function createScene(canvas, initial = 1) {
     }
     motion.pace = ease(rate, 13, 40)
     hero.root.rotation.y = cinematic ? yaw * (1 - cue.turn) : 0
-    x = motion.x
+    x = motion.x + motion.sideBump * 0.68
+    for (let i = next - 1; i <= next; i++) {
+      const row = route.rows[i]
+      if (!isTrain(row) || Math.abs(d - row.z) > 13) continue
+      const z = d - row.z
+      for (let lane = 0; lane < trains.length; lane++) {
+        const train = trains[lane]
+        const part = contactPart(row, lane, z)
+        if (!part) continue
+        const top = part === train.ramp ? rampHeight(part, z) : part.maxY
+        if (part.lane === p.lane && p.roofLane === p.lane && !p.roofFall && !p.climb) {
+          motion.height = Math.max(0, motion.height + motion.roof - top)
+          motion.roof = top
+        }
+        // The rendered dash trails the discrete lane change. Constrain
+        // its intermediate X until the runner has cleared the side face.
+        if (
+          motion.roof + motion.height >= top - stepTolerance ||
+          (part.lane === p.lane && p.enteredFrom < 0)
+        )
+          continue
+        const origin = p.enteredFrom >= 0 ? p.enteredFrom : p.lane
+        if (origin < part.lane) x = Math.min(x, part.minX - runnerRadius)
+        if (origin > part.lane) x = Math.max(x, part.maxX + runnerRadius)
+      }
+    }
     slide = motion.slide
     height = motion.height + motion.hop + (cinematic ? cue.hop * 0.21 : 0)
     const air = motion.jump
@@ -584,14 +643,18 @@ export function createScene(canvas, initial = 1) {
       sound('slam')
     }
     motion.trailGain = cinematic ? cue.run : 1
-    motion.skidX = skid ? cop.root.position.x : null
-    motion.skidZ = skid ? officer : null
+    motion.skidX = motion.sideBump
+      ? x + Math.sign(motion.sideBump) * 0.37
+      : skid
+        ? cop.root.position.x
+        : null
+    motion.skidZ = motion.sideBump ? 0 : skid ? officer : null
     const graze = 1 - ease(now * 0.001 - grazed, 0, 0.28)
     animateEffects(
       dt,
       now * 0.001,
       quality,
-      Math.max(slide, skid, graze),
+      Math.max(slide, skid, graze, Math.abs(motion.sideBump)),
       p.tokens > tokens || newCoin || (shattered && active(p, 'surge')),
       motion.landed || kick || fallDust,
       reset,
@@ -609,7 +672,6 @@ export function createScene(canvas, initial = 1) {
     )
     if (ghost?.root.visible) animateEffects.contact(ghost.root.position, sample.roof, 0.63)
     glints.begin(now * 0.001, tick, reset)
-    hazards(route, progress, d + pre, next, p, tick, glints)
     // Closed-form critical damping stays stable during uneven frame times.
     const follow = target * (camera.aspect < 0.8 ? 0.836 : 0.46),
       offset = camX - follow
@@ -703,6 +765,7 @@ export function createScene(canvas, initial = 1) {
       camera.fov = T.MathUtils.lerp(camera.fov, 51 + 19 * portrait, zoom)
     }
     camera.updateProjectionMatrix()
+    hazards(route, progress, d + pre, next, p, tick, glints, camera.position.z)
     if (cinematic || reset) party.draw(camera, leave)
     glints.add(p, hero.root.position, actor, 1, motion)
     pack.update(

@@ -37,6 +37,7 @@ function batch(parent, mat, build, geo = cube) {
       m.setColorAt(i, tint.setRGB(v, v * (0.95 + 0.06 * weather()), v * (0.92 + 0.09 * weather())))
     }
   }
+  m.frustumCulled = false
   m.receiveShadow = true
   parent.add(m)
   return m
@@ -93,7 +94,8 @@ export function bridge(scene, m) {
     for (let s of [-1, 1]) for (let y of [0.51, 1.02]) add(s * 4.08, y, -48, 0.098, 0.1, 120)
   })
   batch(g, m.truss, (add) => {
-    for (let z = 12; z > -103; z -= 12) {
+    // One wrap advances twelve metres. Keep complete spans past the chase camera.
+    for (let z = 36; z > -103; z -= 12) {
       add(0, 8.55, z, 9.25, 0.38, 0.43)
       add(0, 8.29, z, 9.25, 0.12, 0.57)
       for (let s of [-1, 1]) {
@@ -121,7 +123,7 @@ export function bridge(scene, m) {
   const flags = new T.BufferGeometry(),
     verts = [],
     colors = []
-  for (let z = 12; z > -100; z -= 12)
+  for (let z = 36; z > -100; z -= 12)
     for (let s of [-1, 1]) {
       for (let j = 0; j < 13; j++) {
         const y = 5.65 - 0.88 * Math.sin((j / 13) * Math.PI),

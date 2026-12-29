@@ -9,7 +9,17 @@ import {
   seatSeed,
   routes,
 } from './course.js'
-import { deckTopY, trains, trainPart, rampHeight, stepTolerance } from './train.js'
+import { LANE_CENTERS } from './lanes.js'
+import {
+  deckTopY,
+  trains,
+  contactPart,
+  overlaps,
+  rampHeight,
+  stepTolerance,
+  noseClearance,
+  isTrain,
+} from './train.js'
 import { active, collect, removePower, updatePower } from './powers.js'
 import { bots } from './ai.js'
 import { canJump, clearance, flightTicks } from './motion.js'
@@ -49,7 +59,13 @@ export function match(seed, count = 4, vote = false, preset = 'JUMPS', options =
         rate: 1,
         roof: 0,
         roofLane: -1,
-        blockedTrain: -1,
+        taken: {},
+        enteredFrom: -1,
+        trainUntil: -1,
+        trainStop: 0,
+        climb: false,
+        bumpAt: -100,
+        bumpSide: 0,
         roofFall: 0,
         leftRoofAt: -99,
         springJump: false,
@@ -85,7 +101,7 @@ export function match(seed, count = 4, vote = false, preset = 'JUMPS', options =
   return { ...game, tracks: routes(game.track, game.state.players) }
 }
 export function move(p, dir, t) {
-  if (p.out || t < 0) return
+  if (p.out || t < 0 || t <= p.trainUntil) return
   if (dir === 'down') {
     p.jump = -99
     p.jumpBase = 0
@@ -107,6 +123,7 @@ export function move(p, dir, t) {
     p.queued = 0
     const lane = p.lane + d
     if (lane >= 0 && lane < 3) {
+      p.enteredFrom = p.lane
       p.lane = lane
       p.moveAt = t + 4
     }
@@ -115,30 +132,64 @@ export function move(p, dir, t) {
 export function advanceLane(p, t) {
   if (p.queued && t >= p.moveAt) move(p, p.queued < 0 ? 'left' : 'right', t)
 }
-function surface(p, row, t, progress, track, prevY, supported) {
-  if (row?.ramp == null || Math.abs(row.tick - progress) >= 20) return false
+function surface(p, row, t, progress, track, prevY, supported, fromLane) {
+  if (!isTrain(row) || Math.abs(row.tick - progress) > 21) return false
   const z = distance(progress, track) - row.z
-  const part = trainPart(row, p.lane, z)
+  const lane = p.lane
+  const part = contactPart(row, lane, z)
   if (!part) return false
-  const train = trains[part.lane]
+  const train = trains[lane]
   const onRamp = part === train.ramp
-  const above = Math.max(prevY, p.roof + clearance(p, t)) >= part.deckTopY - stepTolerance
-  // Keep support across the coupler, even when a boosted tick skips
-  // the entire gap. Never grant a free elevator from underneath it.
-  if (!onRamp && !above && !(supported && part === train.first)) {
-    if (part === train.coupler || part === train.wagon || p.blockedTrain === row.tick) return false
-    p.blockedTrain = row.tick
+  const top = onRamp ? rampHeight(part, z) : part.maxY
+  const feet = p.roof + clearance(p, t)
+  const above = Math.max(prevY, feet) >= top - stepTolerance
+  const side = fromLane >= 0 && fromLane !== lane
+  const boarding = !side && (onRamp || (supported && part === train.first))
+  if (above || boarding) {
+    p.roofLane = lane
+    p.roofFall = 0
+    p.roof = top
+    return false
+  }
+  if (!overlaps(part, LANE_CENTERS[lane], feet, z, t - p.slide < 16 ? 0.85 : 1.86)) return false
+  p.queued = 0
+  p.bumpAt = t
+  if (side) {
+    p.bumpSide = lane - fromLane
+    p.lane = fromLane
+    p.moveAt = t + 4
     return true
   }
-  p.roofLane = part.lane
-  p.roofFall = 0
-  p.roof = onRamp ? rampHeight(part, z) : part.deckTopY
-  return false
+  // Resolve the front before the body enters it. Keep the car visible
+  // throughout recovery, including on a shield or Surge contact.
+  p.bumpSide = 0
+  const face = part.minZ - noseClearance
+  const speed = distance(progress, track) - distance(progress - 1, track)
+  p.trainStop = progress - (z - face) / Math.max(0.01, speed)
+  // A short recovery vault after the hard stop preserves the player's
+  // chosen lane (including signal votes) without crossing through the body.
+  p.climb = true
+  p.trainUntil = t + 7
+  p.moveAt = p.trainUntil
+  return true
 }
 // Both the referee and the predicting client simulate the same deck contacts.
 // Item awards and collisions stay exclusively in step().
 export function advanceSurface(p, t, progress, route, next) {
+  if (t <= p.trainUntil) {
+    // Recover up the outside of the front face before resuming travel.
+    if (p.climb) {
+      const u = Math.max(0, 1 - (p.trainUntil - t) / 7)
+      p.roof = deckTopY * u * u * (3 - 2 * u)
+      p.roofFall = 0
+      p.roofLane = p.lane
+    }
+    return false
+  }
+  p.climb = false
   advanceLane(p, t)
+  const fromLane = p.enteredFrom
+  p.enteredFrom = -1
   const prevY = p.roof + clearance(p, t - 1)
   const supported = p.roofLane === p.lane && !p.roofFall
   p.roofLane = -1
@@ -149,8 +200,8 @@ export function advanceSurface(p, t, progress, route, next) {
     if (!p.roof) p.roofLane = -1
   }
   return (
-    surface(p, route.rows[next - 1], t, progress, route, prevY, supported) ||
-    surface(p, route.rows[next], t, progress, route, prevY, supported)
+    surface(p, route.rows[next - 1], t, progress, route, prevY, supported, fromLane) ||
+    surface(p, route.rows[next], t, progress, route, prevY, supported, fromLane)
   )
 }
 export function landOnDeck(p, t) {
@@ -160,19 +211,30 @@ export function landOnDeck(p, t) {
     p.jumpBase = 0
   }
 }
+// Store only the short trail of actual collections, shared with spectators.
+// A missed item remains part of the route after its pickup tick.
+function markTaken(p, row, bit) {
+  if (!p.taken[row.tick]) {
+    for (const key in p.taken) if (Number(key) < row.tick - 100) delete p.taken[key]
+  }
+  p.taken[row.tick] = (p.taken[row.tick] || 0) | bit
+}
 function pickUp(p, row, t, from) {
   if (!row.items) return
   const age = t - p.jump
   for (let j = 0; j < row.items.length; j++) {
     const item = row.items[j]
-    if (item.tick <= from || item.tick > p.progress) continue
+    if (item.tick <= from || item.tick > p.progress || p.taken[row.tick] & (1 << j)) continue
     if (item.kind === 'coin') {
       if (
         active(p, 'magnet') ||
         (item.lane === p.lane && (item.y < 1.5 || p.roof >= item.y - 1.65 || (age >= 2 && age <= 16)))
-      )
+      ) {
         p.coins++
+        markTaken(p, row, 1 << j)
+      }
     } else if (item.lane === p.lane) {
+      markTaken(p, row, 1 << j)
       collect(p, item.kind, t)
     }
   }
@@ -235,9 +297,15 @@ export function step(game, ai = false, forfeits = 0) {
     if (p.out) continue
     updatePower(p, t)
     if (!i) p.next = s.next
-    p.progress = trial
-      ? s.progress + (t === 0 ? 0 : t < s.slowUntil ? 0.64 : 1 + s.flow)
-      : Math.max(t, p.progress + (t === 0 ? 0 : p.rate))
+    // Train stops create a real distance deficit. Do not catch up to
+    // the match clock or skip the rows between the runner and the clock.
+    if (t <= p.trainUntil) p.rate = 0
+    p.progress =
+      t <= p.trainUntil
+        ? p.trainStop
+        : trial
+          ? s.progress + (t === 0 ? 0 : t < s.slowUntil ? 0.64 : 1 + s.flow)
+          : Math.max(p.trainUntil < 0 ? t : 0, p.progress + (t === 0 ? 0 : p.rate))
     const gen = game.tracks[i].generator
     if (gen && p.progress >= gen.limit - 180 && track.rows[0]?.z != null) {
       const nextRow = game.tracks[i].rows[p.next]
@@ -258,13 +326,26 @@ export function step(game, ai = false, forfeits = 0) {
     // Unpositioned, hand-scripted drills use a common pattern sheet.
     const route = scripted ? track : game.tracks[i]
     // A seek into a race must not replay contacts from skipped ticks.
-    if (!trial) while (route.rows[p.next]?.tick < t) p.next++
+    if (!trial && p.trainUntil < 0) while (route.rows[p.next]?.tick < t) p.next++
     const row = route.rows[p.next]
-    const contact = row && p.progress >= row.tick
     if (p.out) continue
     const blocked = advanceSurface(p, t, p.progress, route, p.next)
+    if (blocked && !p.bumpSide) {
+      p.progress = p.trainStop
+      p.rate = 0
+      if (!i) {
+        s.progress = p.progress
+        s.meters = distance(s.progress, track)
+      }
+    }
+    const contact = row && p.progress >= row.tick && t > p.trainUntil
     const prev = route.rows[p.next - 1]
-    const from = trial ? s.progress - (t < s.slowUntil ? 0.64 : 1 + s.flow) : p.progress - p.rate
+    const from =
+      t <= p.trainUntil
+        ? p.progress
+        : trial
+          ? s.progress - (t < s.slowUntil ? 0.64 : 1 + s.flow)
+          : p.progress - p.rate
     if (prev && p.progress - prev.tick < 20) pickUp(p, prev, t, from)
     if (row && row.tick - p.progress < 20) pickUp(p, row, t, from)
     if (contact) {
@@ -279,7 +360,12 @@ export function step(game, ai = false, forfeits = 0) {
       p.out = true
       p.cause = 'Disconnected'
     } else if (blocked) {
-      if (hit(p, 'w', t, route, 'roof') && trial) {
+      const crashed = hit(p, 'w', t, route, 'roof')
+      if (crashed && p.bumpSide) {
+        p.hitCause = 'Hit train side'
+        if (p.out) p.cause = p.hitCause
+      }
+      if (crashed && trial) {
         s.penalty += 2000
         s.flow = 0
         s.slowUntil = t + 21
@@ -287,7 +373,10 @@ export function step(game, ai = false, forfeits = 0) {
     } else if (contact) {
       const crashed = hit(p, row.pattern[p.lane], t, route, row.variant)
       const collected = !crashed && p.lane === row.token
-      if (collected) p.tokens++
+      if (collected) {
+        p.tokens++
+        markTaken(p, row, 0x1000)
+      }
       if (free) {
         s.streak = collected ? s.streak + 1 : 0
         s.multiplier = 1 + Math.min(4, Math.floor(s.streak / 3))

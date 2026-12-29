@@ -137,3 +137,31 @@ for (const lag of [150, 200, 250]) {
     assert.ok(sent.every((a, i) => a.timestamp >= a.tickTime && (!i || a.tickSeq > sent[i - 1].tickSeq)))
   })
 }
+
+test('a rejected train contact reconciles once input is acknowledged, never during pending input', async () => {
+  const { Prediction } = await import('../client/prediction.js')
+  const game = match(1, 2),
+    state = game.state
+  state.tick = 122
+  state.players[0].progress = 122
+  const sim = new Prediction(state, 0, 0)
+  const local = {
+    ...state.players[0],
+    lane: 0,
+    bumpAt: 120,
+    trainStop: 119,
+    trainUntil: 127,
+    climb: true,
+    roof: 1,
+    jump: 119,
+  }
+  const packet = structuredClone(state)
+  sim.receive(packet, local, true)
+  assert.equal(packet.players[0].jump, 119)
+  assert.equal(packet.players[0].trainUntil, 127)
+  sim.receive(state, packet.players[0], false)
+  assert.equal(state.players[0].lane, 1)
+  assert.equal(state.players[0].trainUntil, -1)
+  assert.equal(state.players[0].roof, 0)
+  assert.equal(sim.progress, 122)
+})

@@ -44,6 +44,11 @@ try {
   await drawer('Join room')
   await p.getByText('Code not found.', { exact: true }).waitFor()
   await drawer('Back')
+  // A locally rejected code must not eject a host or strand invited friends.
+  assert.equal(await p.textContent('#code'), code)
+  assert.match(await p.textContent('#cta'), /Ready/)
+  await tap('#leave')
+  await p.waitForFunction(() => document.querySelector('#cta').textContent.includes('Start bot match'))
   await tap('#settingsBtn')
   await drawer('Signal vote (35s) · Off')
   await drawer('Done')
